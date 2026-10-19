@@ -26,6 +26,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/dashboard.css?v=ui-components-20260728" />
+    <link rel="stylesheet" href="/ui.css?v=20261019" />
   </head>
   <body>
     <a href="#app" class="skip-link">Skip to dashboard</a>
@@ -74,8 +75,9 @@
 
         <section id="login-panel" class="surface login-card">
           <div id="login-card-content">
-            <div>
-              <span class="section-title">Customer sign-in</span>
+            <div class="login-heading">
+              <span class="login-eyebrow" data-brand-template="{brand}">Member Hub</span>
+              <h1 class="section-title">Member sign in</h1>
               <p class="muted small">
                 Sign in with the email and password saved during account setup.
               </p>
@@ -108,7 +110,7 @@
                 <button id="login-button" type="submit" class="button-primary">
                   Sign in
                 </button>
-                <p id="login-status" class="status-text"></p>
+                <p id="login-status" class="status-text" role="status" aria-live="polite"></p>
               </div>
             </form>
             <form id="login-two-factor-form" class="stacked-form hidden" autocomplete="one-time-code">
