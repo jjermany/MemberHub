@@ -1786,7 +1786,7 @@ const state = {
             message += ` ${nextInviteMessage}`;
           } else {
             message +=
-              ' You can send a referral below when you are ready to welcome someone new.';
+              ' Open Invites when you are ready to welcome someone new.';
           }
           setStatusText(memberStatusMessage, message, 'success');
           memberStatusMessage.classList.add('small');
@@ -1813,16 +1813,16 @@ const state = {
             } else if (nextInviteMessage) {
               message = `Your subscription is active. ${nextInviteMessage} Use referral mode when it unlocks, or restore mode if you lost Plex access.`;
             } else if (lastPayment) {
-              message = `Your subscription is active. Last payment recorded ${lastPayment}. Send a referral below when you're ready, or switch to restore mode if you lost Plex access.`;
+              message = `Your subscription is active. Last payment recorded ${lastPayment}. Open Invites to share a referral or restore your Plex access.`;
             } else {
-              message = 'Your subscription is active. Send a referral below to welcome someone new, or switch to restore mode if you lost Plex access.';
+              message = 'Your subscription is active. Open Invites to welcome someone new or restore your Plex access.';
             }
             if (
               donor &&
               donor.needsPlexInvite === true &&
               donor.plexShared === false
             ) {
-              message = `${message} Check your email (and spam folder) for the Plex library invite. If it never arrived, you can resend the invite below or update your email and try again.`;
+              message = `${message} Check your email (and spam folder) for the Plex library invite. If it never arrived, open Invites to restore access, or update your email in Account and try again.`;
             }
             break;
           case 'trial':
@@ -1848,7 +1848,7 @@ const state = {
               message = 'Your free trial has ended.';
             }
             if (showSubscriptionCta) {
-              message += ' Start a subscription above to continue access.';
+              message += ' Open Setup & billing to continue access.';
             } else {
               message += ' Add a subscription only if you want to restore access.';
             }
@@ -1858,10 +1858,10 @@ const state = {
             if (!donor || !donor.subscriptionId) {
               if (showSubscriptionCta) {
                 message =
-                  'Start the risk-free trial above, or subscribe if you already know you want to keep access.';
+                  'Open Setup & billing to start a risk-free trial or subscribe.';
               } else {
                 message =
-                  'Already subscribed? Add your subscription ID below so we can link it to your account.';
+                  'Already subscribed? Add your subscription ID in Account so we can link it to your account.';
               }
             } else {
               message =
@@ -2381,7 +2381,7 @@ const state = {
         }
         memberNameEl.textContent = donor.name
           ? `Hi ${donor.name}!`
-          : 'Add a display name below so we know how to greet you.';
+          : 'Add a display name in Account so we know how to greet you.';
         memberEmailEl.textContent = donor.email
           ? donor.email
           : 'Set your preferred streaming email under profile settings.';
@@ -3113,9 +3113,21 @@ const state = {
         });
       }
 
+      document.querySelectorAll('[data-member-navigation]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const target = button.getAttribute('data-member-navigation');
+          setActiveDashboardTab(target);
+          const panel = dashboardTabPanels.find((item) => item.getAttribute('data-dashboard-panel') === target);
+          if (panel) {
+            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            panel.focus({ preventScroll: true });
+          }
+        });
+      });
+
       if (changePasswordButton) {
         changePasswordButton.addEventListener('click', () => {
-          setActiveDashboardTab('account');
+          setActiveDashboardTab('settings');
           if (passwordPanel) {
             passwordPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }

@@ -26,7 +26,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/dashboard.css?v=ui-components-20260728" />
-    <link rel="stylesheet" href="/ui.css?v=20261019" />
+    <link rel="stylesheet" href="/ui.css?v=overhaul-20261019" />
   </head>
   <body>
     <a href="#app" class="skip-link">Skip to dashboard</a>
@@ -73,6 +73,12 @@
           </div>
         </section>
 
+        <aside class="login-story" aria-label="Member portal introduction">
+          <a class="workspace-brand" href="/dashboard"><span class="hub-mark" aria-hidden="true">M</span><span data-brand-template="{brand}">Member Hub</span></a>
+          <h1>Your membership.<br />All in one place.</h1>
+          <p>Stay connected, manage your access, and make yourself at home.</p>
+          <div class="login-story-note">A simpler way to stay connected.</div>
+        </aside>
         <section id="login-panel" class="surface login-card">
           <div id="login-card-content">
             <div class="login-heading">
@@ -278,6 +284,9 @@
         </section>
 
         <section id="dashboard-panel" class="dashboard-tabs hidden">
+          <div class="member-topbar"><a class="workspace-brand" href="/dashboard"><span class="hub-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></span><span data-brand-template="{brand}">Member Hub</span></a><div class="member-topbar-end"><span class="portal-label">Member portal</span>                    <button id="logout-button" class="button-secondary" type="button">
+                      Sign out
+                    </button></div></div>
           <nav
             class="dashboard-legend"
             aria-label="Dashboard sections"
@@ -308,6 +317,8 @@
             >
               Access setup
             </button>
+            <button id="dashboard-tab-invites" type="button" class="dashboard-legend-button" role="tab" aria-selected="false" aria-controls="dashboard-tabpanel-invites" data-dashboard-tab="invites" tabindex="-1">Invites</button>
+            <button id="dashboard-tab-settings" type="button" class="dashboard-legend-button" role="tab" aria-selected="false" aria-controls="dashboard-tabpanel-settings" data-dashboard-tab="settings" tabindex="-1">Account</button>
             <button
               id="dashboard-tab-support"
               type="button"
@@ -343,7 +354,9 @@
               data-dashboard-panel="account"
               tabindex="0"
             >
-              <article class="surface">
+              <div class="section-intro"><span class="workspace-eyebrow">Your member space</span><h1>Welcome home.</h1><p>Everything you need to enjoy your membership.</p></div>
+              <article class="surface membership-card">
+                <div class="membership-card-heading"><span class="workspace-eyebrow">Membership overview</span></div>
                 <div class="profile-summary">
                   <div>
                     <h2 class="section-title">Your membership</h2>
@@ -371,9 +384,7 @@
                     >
                       Change password
                     </button>
-                    <button id="logout-button" class="button-secondary" type="button">
-                      Sign out
-                    </button>
+
                   </div>
                 </div>
                 <div class="detail-list">
@@ -394,6 +405,12 @@
                 ></p>
               </article>
 
+              <div class="home-actions" aria-label="Membership shortcuts">
+                <a class="home-action" href="https://app.plex.tv/" target="_blank" rel="noopener"><span class="action-symbol" aria-hidden="true">▶</span><strong>Open Plex</strong><span>Head to your library and find your next watch.</span><span class="action-link">Launch Plex <span aria-hidden="true">↗</span></span></a>
+                <button type="button" class="home-action" data-member-navigation="plex"><span class="action-symbol" aria-hidden="true">✓</span><strong>Manage your access</strong><span>Connect Plex, finish setup, or review billing.</span><span class="action-link">View access <span aria-hidden="true">→</span></span></button>
+                <button type="button" class="home-action" data-member-navigation="invites"><span class="action-symbol" aria-hidden="true">＋</span><strong>Bring someone along</strong><span>See your referral options and share an invite.</span><span class="action-link">View invites <span aria-hidden="true">→</span></span></button>
+              </div>
+              <div class="member-help-strip"><div><strong>A little help goes a long way.</strong><p>Questions about your account or getting connected?</p></div><button type="button" class="button-secondary" data-member-navigation="support">Get support <span aria-hidden="true">→</span></button></div>
               <article id="trial-panel-legacy" class="surface hidden" hidden aria-hidden="true">
                 <div class="trial-panel-header">
                   <div>
@@ -421,6 +438,10 @@
                 </div>
               </article>
 
+            </section>
+
+            <section id="dashboard-tabpanel-settings" class="dashboard-tabpanel" role="tabpanel" aria-labelledby="dashboard-tab-settings" data-dashboard-panel="settings" tabindex="-1" hidden>
+              <div class="section-intro"><span class="workspace-eyebrow">Your membership</span><h1>Account & security</h1><p>Your details, your preferences, your peace of mind.</p></div>
               <article class="surface">
                 <h2 class="section-title">Update your profile</h2>
                 <p class="muted">
@@ -475,7 +496,6 @@
                   Re-link Plex with your non-relay Plex account email in the Setup & billing tab.
                 </details>
               </article>
-
               <article id="password-panel" class="surface">
                 <h2 class="section-title">Password &amp; security</h2>
                 <p id="password-guidance" class="muted small password-guidance">
@@ -605,7 +625,9 @@
                   <p id="customer-two-factor-status" class="status-text"></p>
                 </section>
               </article>
-
+            </section>
+            <section id="dashboard-tabpanel-invites" class="dashboard-tabpanel" role="tabpanel" aria-labelledby="dashboard-tab-invites" data-dashboard-panel="invites" tabindex="-1" hidden>
+              <div class="section-intro"><span class="workspace-eyebrow">Your membership</span><h1>Share the experience</h1><p>Invite someone new, or restore access to your own Plex account.</p></div>
               <article class="surface">
                 <h2 class="section-title">Restore access or send a referral</h2>
                 <p class="muted" id="invite-description">
@@ -667,7 +689,6 @@
                 </div>
               </article>
             </section>
-
             <section
               id="dashboard-tabpanel-plex"
               class="dashboard-tabpanel"
@@ -677,6 +698,7 @@
               tabindex="-1"
               hidden
             >
+              <div class="section-intro"><span class="workspace-eyebrow">Stay connected</span><h1>Setup & access</h1><p>Connect your Plex account and review your access options.</p></div>
               <article id="onboarding-panel" class="surface onboarding hidden">
                 <h2 class="section-title">Complete your access setup</h2>
                 <p class="muted">
@@ -826,6 +848,7 @@
               tabindex="-1"
               hidden
             >
+              <div class="section-intro"><span class="workspace-eyebrow">Member support</span><h1>We’re here to help.</h1><p>Ask a question or pick up a conversation with your server team.</p></div>
               <article class="surface" id="support-panel">
                 <h2 class="section-title">Need help?</h2>
                 <p class="muted">
@@ -888,6 +911,7 @@
               tabindex="-1"
               hidden
             >
+              <div class="section-intro"><span class="workspace-eyebrow">Explore your membership</span><h1>Your next watch starts here.</h1><p>Find your library, discover something new, and make a request.</p></div>
               <article class="surface hidden" id="overseerr-section">
                 <h2 class="section-title">Request new content through Overseerr</h2>
                 <p class="muted">
@@ -960,6 +984,6 @@
       </div>
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
-    <script src="/dashboard.js?v=member-hub-branding-20260730"></script>
+    <script src="/dashboard.js?v=overhaul-20261019"></script>
   </body>
 </html>

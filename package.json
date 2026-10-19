@@ -11,6 +11,7 @@
     "test:watch": "node server/scripts/run-tests.js --watch",
     "test:env": "node scripts/test-environment.js",
     "test:env:smoke": "node scripts/test-environment.js --smoke",
+    "test:ui": "node scripts/manual/ui-smoke.js",
     "reset-admin": "node server/scripts/reset-admin-password.js",
     "diag:plex-invite": "node scripts/manual/plex-invite.js",
     "diag:access-expiration": "node scripts/manual/access-expiration.js",

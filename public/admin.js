@@ -568,7 +568,7 @@
         if (dashboardLegend) {
           dashboardLegend.addEventListener('keydown', (event) => {
             const { key } = event;
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) {
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key)) {
               return;
             }
             event.preventDefault();
@@ -588,13 +588,13 @@
               focusDashboardTabByIndex(dashboardLegendButtons.length - 1);
               return;
             }
-            if (key === 'ArrowLeft') {
+            if (key === 'ArrowLeft' || key === 'ArrowUp') {
               const previousIndex =
                 currentIndex <= 0
                   ? dashboardLegendButtons.length - 1
                   : currentIndex - 1;
               focusDashboardTabByIndex(previousIndex);
-            } else if (key === 'ArrowRight') {
+            } else if (key === 'ArrowRight' || key === 'ArrowDown') {
               const nextIndex = (currentIndex + 1) % dashboardLegendButtons.length;
               focusDashboardTabByIndex(nextIndex);
             }
