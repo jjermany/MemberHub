@@ -28,7 +28,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/admin.css?v=ios-donor-modal-20260729" />
-    <link rel="stylesheet" href="/ui.css?v=usability-20261019" />
+    <link rel="stylesheet" href="/ui.css?v=subscriber-navigation-20261019" />
   </head>
   <body>
     <a href="#dashboard" class="skip-link">Skip to dashboard</a>
@@ -760,18 +760,35 @@
                 <!-- Paginated subscriber list and management dialog -->
                 <div class="donors-layout">
                   <div class="subscriber-list-shell">
+                    <div class="subscriber-pagination subscriber-pagination-top" aria-label="Subscriber navigation">
+                      <label class="subscriber-page-size">Rows per page
+                        <select id="subscriber-page-size"><option value="15">15</option><option value="30">30</option><option value="50">50</option></select>
+                      </label>
+                      <form id="subscriber-page-form" class="subscriber-page-jump">
+                        <label for="subscriber-page-input">Page</label>
+                        <input id="subscriber-page-input" type="number" min="1" max="1" value="1" step="1" required />
+                        <span id="subscriber-page-total">of 1</span>
+                        <button type="submit" class="secondary">Go</button>
+                      </form>
+                      <div class="subscriber-pagination-actions">
+                        <button type="button" class="secondary" data-subscriber-page="first" aria-label="First subscriber page">First</button>
+                        <button type="button" class="secondary" data-subscriber-page="previous" aria-label="Previous subscriber page">Previous</button>
+                        <button type="button" class="secondary" data-subscriber-page="next" aria-label="Next subscriber page">Next</button>
+                        <button type="button" class="secondary" data-subscriber-page="last" aria-label="Last subscriber page">Last</button>
+                      </div>
+                    </div>
                     <div class="subscriber-list-header" aria-hidden="true">
                       <span>Subscriber</span>
                       <span>Access</span>
                       <span>Last modified</span>
                     </div>
-                    <div class="donors-list" id="donors-list"></div>
+                    <div class="donors-list" id="donors-list" role="region" aria-label="Subscribers on this page" tabindex="0"></div>
                     <div class="subscriber-pagination" id="subscriber-pagination">
-                      <span id="subscriber-page-summary">0 subscribers</span>
+                      <span id="subscriber-page-summary" role="status" aria-live="polite">0 subscribers</span>
                       <div class="subscriber-pagination-actions">
-                        <button type="button" class="secondary" id="subscriber-page-previous">Previous</button>
+                        <button type="button" class="secondary" id="subscriber-page-previous" data-subscriber-page="previous">Previous</button>
                         <span id="subscriber-page-number">Page 1 of 1</span>
-                        <button type="button" class="secondary" id="subscriber-page-next">Next</button>
+                        <button type="button" class="secondary" id="subscriber-page-next" data-subscriber-page="next">Next</button>
                       </div>
                     </div>
                   </div>
@@ -1596,7 +1613,7 @@
       </div>
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
-    <script src="/ui-state.js?v=usability-20261019"></script>
-    <script src="/admin.js?v=usability-20261019"></script>
+    <script src="/ui-state.js?v=subscriber-navigation-20261019"></script>
+    <script src="/admin.js?v=subscriber-navigation-20261019"></script>
   </body>
 </html>

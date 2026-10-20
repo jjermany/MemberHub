@@ -99,6 +99,14 @@ The optional `npm run test:ui` command uses `scripts/manual/ui-smoke.js`. Instal
 
 The browser check only accepts loopback HTTP origins. It uses the seeded account, saves its profile to verify the form, and restores its original display name on success. Use the isolated test environment described above.
 
+## Large subscriber lists
+
+- Added navigation above the list, with First/Previous/Next/Last and direct page entry. Existing bottom controls stay synchronized.
+- Choose 15, 30, or 50 rows; changing size retains the page containing the previous first result. Search and filters continue to reset to page one.
+- Desktop lists scroll within a bounded region. Mobile pages use normal document scrolling and move focus to the new results when changing pages.
+- Verified using 137 synthetic subscribers, including partial last pages, search/no results, selection cleanup, and responsive widths. Run `node scripts/manual/ui-subscribers.js` with the same optional Playwright and isolated test environment variables described above. Screenshots are in `artifacts/ui-subscribers/`.
+- Pagination remains in the browser; this change does not reduce the number of records fetched from the server.
+
 ## Limits
 
 Live PayPal checkout, Plex authorization, and SMTP delivery were not exercised against external services; their existing automated tests pass. Safari/iOS hardware was not available. Two-factor verification and later onboarding steps retain their existing behavior and shared styling, with automated regression coverage rather than a live external-service walkthrough. The changes are local and have not been deployed.

@@ -717,3 +717,21 @@ html.donor-detail-modal-open #theme-toggle { visibility: hidden; }
   :root[data-ui-shell='supporter'] .login-story h1 { display: none; }
   :root[data-ui-shell='supporter'] .login-card { padding: 30px 24px; }
 }
+
+/* Keep large subscriber pages navigable without stretching the workspace. */
+.subscriber-pagination-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; border-top: 0; border-bottom: 1px solid var(--color-border); }
+.subscriber-pagination-top .subscriber-pagination-actions { grid-column: 1 / -1; justify-content: space-between; }
+.subscriber-page-size, .subscriber-page-jump { display: flex; align-items: center; gap: 8px; margin: 0; }
+.subscriber-page-size { white-space: nowrap; }
+.subscriber-page-size select, .subscriber-page-jump input { width: 64px; min-height: 38px; padding: 6px 8px; margin: 0; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font: inherit; }
+.subscriber-page-jump button { min-height: 38px; padding: 6px 12px; }
+.subscriber-page-jump span { white-space: nowrap; }
+@media (min-width: 769px) {
+  .subscriber-list-shell .donors-list { max-height: min(65vh, 780px); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+}
+@media (max-width: 768px) {
+  .subscriber-pagination-top { grid-template-columns: minmax(0, 1fr); align-items: stretch; text-align: left; }
+  .subscriber-pagination-top .subscriber-pagination-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .subscriber-pagination-top .subscriber-pagination-actions button { min-width: 0; padding-inline: 6px; }
+  .subscriber-page-size, .subscriber-page-jump { justify-content: space-between; }
+}

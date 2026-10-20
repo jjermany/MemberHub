@@ -199,8 +199,10 @@
       const detailDesktop = window.matchMedia('(min-width: 1280px)');
       const subscriberPageSummary = document.getElementById('subscriber-page-summary');
       const subscriberPageNumber = document.getElementById('subscriber-page-number');
-      const subscriberPagePrevious = document.getElementById('subscriber-page-previous');
-      const subscriberPageNext = document.getElementById('subscriber-page-next');
+      const subscriberPageSize = document.getElementById('subscriber-page-size');
+      const subscriberPageInput = document.getElementById('subscriber-page-input');
+      const subscriberPageTotal = document.getElementById('subscriber-page-total');
+      const subscriberPageButtons = document.querySelectorAll('[data-subscriber-page]');
       const donorsLayout = document.querySelector('.donors-layout');
 
       // Donor detail elements
@@ -223,7 +225,7 @@
       let currentReviewFilter = 'all';
       let searchQuery = '';
       let currentDonorPage = 1;
-      const DONORS_PER_PAGE = 15;
+      let donorsPerPage = 15;
 
       const shareLinksPanel = document.getElementById('share-links-panel');
       const shareLinksTable = document.getElementById('share-links-list');
@@ -3856,13 +3858,13 @@
         const filteredDonors = getFilteredDonors();
         const totalPages = Math.max(
           1,
-          Math.ceil(filteredDonors.length / DONORS_PER_PAGE)
+          Math.ceil(filteredDonors.length / donorsPerPage)
         );
         currentDonorPage = Math.min(Math.max(currentDonorPage, 1), totalPages);
-        const pageStart = (currentDonorPage - 1) * DONORS_PER_PAGE;
+        const pageStart = (currentDonorPage - 1) * donorsPerPage;
         const pageDonors = filteredDonors.slice(
           pageStart,
-          pageStart + DONORS_PER_PAGE
+          pageStart + donorsPerPage
         );
         donorsList.innerHTML = '';
         const reviewSummary = document.getElementById('subscriber-review-summary');
@@ -3872,7 +3874,7 @@
         if (subscriberPageSummary) {
           subscriberPageSummary.textContent = filteredDonors.length
             ? `Showing ${pageStart + 1}–${Math.min(
-                pageStart + DONORS_PER_PAGE,
+                pageStart + donorsPerPage,
                 filteredDonors.length
               )} of ${filteredDonors.length} subscriber${
                 filteredDonors.length === 1 ? '' : 's'
@@ -3882,14 +3884,19 @@
         if (subscriberPageNumber) {
           subscriberPageNumber.textContent = `Page ${currentDonorPage} of ${totalPages}`;
         }
-        if (subscriberPagePrevious) {
-          subscriberPagePrevious.disabled =
-            filteredDonors.length === 0 || currentDonorPage <= 1;
+        if (subscriberPageInput) {
+          subscriberPageInput.max = String(totalPages);
+          subscriberPageInput.value = String(currentDonorPage);
+          subscriberPageInput.disabled = !filteredDonors.length;
         }
-        if (subscriberPageNext) {
-          subscriberPageNext.disabled =
-            filteredDonors.length === 0 || currentDonorPage >= totalPages;
-        }
+        if (subscriberPageTotal) subscriberPageTotal.textContent = `of ${totalPages}`;
+        const pageGo = document.querySelector('#subscriber-page-form button');
+        if (pageGo) pageGo.disabled = !filteredDonors.length;
+        subscriberPageButtons.forEach(button => {
+          const back = ['first', 'previous'].includes(button.dataset.subscriberPage);
+          button.disabled = !filteredDonors.length || (back ? currentDonorPage <= 1 : currentDonorPage >= totalPages);
+        });
+        donorsList.scrollTop = 0;
 
         if (pageDonors.length === 0) {
           const emptyMessage = document.createElement('div');
@@ -7089,29 +7096,37 @@
         if (!detailDesktop.matches && window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(donorDetailModal, donorDetailClose);
       });
 
-      if (subscriberPagePrevious) {
-        subscriberPagePrevious.addEventListener('click', () => {
-          if (currentDonorPage > 1) {
-            currentDonorPage -= 1;
-            renderDonorsList();
-            donorsList && donorsList.scrollIntoView({ block: 'nearest' });
-          }
-        });
+      function changeSubscriberPage(page) {
+        const totalPages = Math.max(1, Math.ceil(getFilteredDonors().length / donorsPerPage));
+        currentDonorPage = Math.min(Math.max(page, 1), totalPages);
+        renderDonorsList();
+        if (donorsList) {
+          const narrow = window.matchMedia('(max-width: 768px)').matches;
+          if (narrow) donorsList.focus({ preventScroll: true });
+          donorsList.scrollIntoView({ block: narrow ? 'start' : 'nearest', behavior: 'instant' });
+        }
       }
 
-      if (subscriberPageNext) {
-        subscriberPageNext.addEventListener('click', () => {
-          const totalPages = Math.max(
-            1,
-            Math.ceil(getFilteredDonors().length / DONORS_PER_PAGE)
-          );
-          if (currentDonorPage < totalPages) {
-            currentDonorPage += 1;
-            renderDonorsList();
-            donorsList && donorsList.scrollIntoView({ block: 'nearest' });
-          }
+      subscriberPageButtons.forEach(button => {
+        button.addEventListener('click', () => {
+          const totalPages = Math.max(1, Math.ceil(getFilteredDonors().length / donorsPerPage));
+          const pages = { first: 1, previous: currentDonorPage - 1, next: currentDonorPage + 1, last: totalPages };
+          changeSubscriberPage(pages[button.dataset.subscriberPage]);
         });
-      }
+      });
+      document.getElementById('subscriber-page-form')?.addEventListener('submit', event => {
+        event.preventDefault();
+        if (subscriberPageInput && Number.isInteger(subscriberPageInput.valueAsNumber)) {
+          changeSubscriberPage(subscriberPageInput.valueAsNumber);
+        }
+      });
+      subscriberPageSize?.addEventListener('change', () => {
+        const size = Number(subscriberPageSize.value);
+        if (![15, 30, 50].includes(size)) return;
+        const firstVisibleIndex = (currentDonorPage - 1) * donorsPerPage;
+        donorsPerPage = size;
+        changeSubscriberPage(Math.floor(firstVisibleIndex / donorsPerPage) + 1);
+      });
 
       // Donor detail action buttons
       if (donorDetailActions) {
