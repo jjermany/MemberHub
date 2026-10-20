@@ -34,10 +34,12 @@
             </div>
           `;
 
+          let settled = false;
           const cleanup = (result) => {
-            backdrop.style.opacity = '0';
-            backdrop.style.transition = 'opacity 0.15s ease';
-            setTimeout(() => backdrop.remove(), 150);
+            if (settled) return;
+            settled = true;
+            if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(backdrop);
+            backdrop.remove();
             resolve(result);
           };
 
@@ -47,11 +49,13 @@
             if (e.target === backdrop) cleanup(false);
           });
           backdrop.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') cleanup(false);
+            if (window.PlexDonateA11y) window.PlexDonateA11y.handleDialogKeydown(e, backdrop, () => cleanup(false));
+            else if (e.key === 'Escape') cleanup(false);
           });
 
           document.body.appendChild(backdrop);
-          backdrop.querySelector('.confirm-cancel').focus();
+          if (window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(backdrop, backdrop.querySelector('.confirm-cancel'));
+          else backdrop.querySelector('.confirm-cancel').focus();
         });
       }
 
@@ -98,10 +102,12 @@
             </div>
           `;
 
+          let settled = false;
           const cleanup = () => {
-            backdrop.style.opacity = '0';
-            backdrop.style.transition = 'opacity 0.15s ease';
-            setTimeout(() => backdrop.remove(), 150);
+            if (settled) return;
+            settled = true;
+            if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(backdrop);
+            backdrop.remove();
             resolve(true);
           };
 
@@ -110,11 +116,14 @@
             if (e.target === backdrop) cleanup();
           });
           backdrop.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' || e.key === 'Enter') cleanup();
+            if (window.PlexDonateA11y) window.PlexDonateA11y.handleDialogKeydown(e, backdrop, cleanup);
+            else if (e.key === 'Escape') cleanup();
+            if (e.key === 'Enter') cleanup();
           });
 
           document.body.appendChild(backdrop);
-          backdrop.querySelector('.notice-close').focus();
+          if (window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(backdrop, backdrop.querySelector('.notice-close'));
+          else backdrop.querySelector('.notice-close').focus();
         });
       }
 
@@ -184,6 +193,10 @@
       const donorsStatusFilter = document.getElementById('donors-status-filter');
       const donorsAccessFilter = document.getElementById('donors-access-filter');
       const donorsSort = document.getElementById('donors-sort');
+      const donorsReviewFilter = document.getElementById('donors-review-filter');
+      const donorsClearFilters = document.getElementById('donors-clear-filters');
+      const detailPlaceholder = document.getElementById('subscriber-detail-placeholder');
+      const detailDesktop = window.matchMedia('(min-width: 1280px)');
       const subscriberPageSummary = document.getElementById('subscriber-page-summary');
       const subscriberPageNumber = document.getElementById('subscriber-page-number');
       const subscriberPagePrevious = document.getElementById('subscriber-page-previous');
@@ -207,6 +220,7 @@
       let currentFilter = 'all';
       let currentAccessFilter = 'all';
       let currentSort = 'updated-desc';
+      let currentReviewFilter = 'all';
       let searchQuery = '';
       let currentDonorPage = 1;
       const DONORS_PER_PAGE = 15;
@@ -366,6 +380,13 @@
       const supportReopenButton = document.getElementById('support-reopen');
       const supportDeleteButton = document.getElementById('support-delete-thread');
       const supportError = document.getElementById('support-error');
+      const supportSearch = document.getElementById('support-search');
+      const supportDrafts = new Map();
+      let supportQuery = '';
+      let activityQuery = '';
+      let activityTone = 'all';
+      let activityLimit = 20;
+      let dashboardLoadError = '';
       const integrationTab = document.getElementById('dashboard-tab-integration');
       const adminSetupChecklist = document.getElementById('admin-setup-checklist');
       const setupCheckAppState = document.getElementById('setup-check-app-state');
@@ -623,7 +644,7 @@
             if (securityPanel) {
               window.requestAnimationFrame(() =>
                 securityPanel.scrollIntoView({
-                  behavior: 'smooth',
+                  behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
                   block: 'start',
                 })
               );
@@ -637,7 +658,7 @@
             return;
           }
           window.requestAnimationFrame(() => {
-            form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            form.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
             if (testButton) {
               const formTestButton = form.querySelector(
                 "button[data-action='test']"
@@ -1518,7 +1539,7 @@
         }
 
         if (supportReplyTextarea) {
-          supportReplyTextarea.value = '';
+          supportReplyTextarea.value = supportDrafts.get(state.support.activeThreadId) || '';
         }
         if (supportReplyStatus) {
           setSupportReplyStatusMessage('');
@@ -1540,7 +1561,11 @@
           supportIncludeResolved.checked = Boolean(state.support.includeResolved);
         }
 
-        const threads = getSupportThreads();
+        const threads = getSupportThreads().filter(thread => !supportQuery ||
+          [thread.request.subject, thread.request.donorDisplayName, thread.request.donorName, thread.request.donorEmail,
+            ...(thread.messages || []).map(message => message.body)].some(value => String(value || '').toLowerCase().includes(supportQuery)));
+        const summary = document.getElementById('support-summary');
+        if (summary) summary.textContent = `${threads.length} shown · ${getSupportThreads().filter(thread => !thread.request.resolved).length} open`;
         supportRequestList.innerHTML = '';
 
         if (!state.support.loaded) {
@@ -1549,9 +1574,14 @@
           loading.innerHTML = '<div class="loading-spinner-ring"></div><span>Loading support requests</span>';
           supportRequestList.appendChild(loading);
         } else if (threads.length === 0) {
+          state.support.activeThreadId = null;
           const empty = document.createElement('div');
           empty.className = 'empty-state';
-          empty.innerHTML = state.support.includeResolved
+          empty.innerHTML = state.support.error && getSupportThreads().length === 0
+            ? '<strong>Conversations could not be loaded</strong><span>Use Refresh to try again. Your reply drafts are kept while this page stays open.</span>'
+            : supportQuery
+            ? '<strong>No matching conversations</strong><span>Try another subject or member name.</span>'
+            : state.support.includeResolved
             ? `<div class="empty-state-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg></div><span class="empty-state-title">No support requests</span><span class="empty-state-description">There are no support requests to display.</span>`
             : `<div class="empty-state-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></div><span class="empty-state-title">All caught up</span><span class="empty-state-description">No open support requests right now. Check back later or enable "Show resolved" to view past threads.</span>`;
           supportRequestList.appendChild(empty);
@@ -2055,7 +2085,8 @@
         }
         const { silent = false } = options;
         const query = state.support.includeResolved ? '?includeResolved=1' : '';
-        state.support.loaded = false;
+        const hadLoaded = state.support.loaded;
+        if (supportPanel) supportPanel.setAttribute('aria-busy', 'true');
         if (!silent) {
           renderSupportPanel();
         }
@@ -2074,20 +2105,12 @@
           return true;
         } catch (err) {
           console.error('Failed to load support requests', err);
-          state.support.threads = [];
           state.support.loaded = true;
-          if (!silent) {
-            setSupportError(
-              err && err.message
-                ? err.message
-                : 'Failed to load support requests.'
-            );
-          } else {
-            state.support.error = '';
-            setSupportError('');
-          }
+          setSupportError(`${err.message || 'Unable to refresh support.'} ${hadLoaded ? 'Previously loaded conversations are still shown.' : 'Use Refresh to try again.'}`);
           renderSupportPanel();
           return false;
+        } finally {
+          if (supportPanel) supportPanel.setAttribute('aria-busy', 'false');
         }
       }
 
@@ -2099,6 +2122,12 @@
       }
 
       function render() {
+        const loadError = document.getElementById('workspace-load-error');
+        if (loadError) {
+          loadError.hidden = !state.authenticated || !dashboardLoadError;
+          document.getElementById('workspace-load-error-message').textContent = dashboardLoadError;
+        }
+        if (!state.authenticated) supportDrafts.clear();
         renderAdminAccountPanel();
         renderProspectSharePanel();
         renderShareLinks();
@@ -3630,12 +3659,32 @@
         }
       }
 
+      function getReviewNotes(donor) {
+        return window.MemberHubUIState ? window.MemberHubUIState.getSubscriberAttention(donor) : [];
+      }
+
+      function resetSubscriberFilters() {
+        currentFilter = currentAccessFilter = currentReviewFilter = 'all';
+        searchQuery = '';
+        currentSort = 'updated-desc';
+        currentDonorPage = 1;
+        if (donorsSearchInput) donorsSearchInput.value = '';
+        if (donorsStatusFilter) donorsStatusFilter.value = 'all';
+        if (donorsAccessFilter) donorsAccessFilter.value = 'all';
+        if (donorsReviewFilter) donorsReviewFilter.value = 'all';
+        if (donorsSort) donorsSort.value = currentSort;
+        renderDonorsList();
+      }
+
       function getFilteredDonors() {
         const donors = Array.isArray(state.donors) ? state.donors : [];
 
         const filtered = donors.filter((donor) => {
           const status = (donor.status || 'pending').toLowerCase();
           const accessType = getDonorAccessType(donor).key;
+          const review = getReviewNotes(donor);
+          if (currentReviewFilter === 'attention' && !review.length) return false;
+          if (!['all', 'attention'].includes(currentReviewFilter) && !review.some(note => note.category === currentReviewFilter)) return false;
           if (currentFilter !== 'all' && status !== currentFilter) {
             return false;
           }
@@ -3677,6 +3726,9 @@
           collator.compare(a.name || a.email || '', b.name || b.email || '');
 
         return filtered.sort((a, b) => {
+          if (currentSort === 'attention-desc') {
+            return (getReviewNotes(b)[0]?.rank || 0) - (getReviewNotes(a)[0]?.rank || 0) || compareName(a, b);
+          }
           if (currentSort === 'created-desc') {
             return timestamp(b.createdAt) - timestamp(a.createdAt) || compareName(a, b);
           }
@@ -3757,18 +3809,7 @@
           (donor) => donor && (donor.plexShareState === 'shared' || donor.plexShared)
         ).length;
         const needsInviteCount = donors.filter((donor) => donor && donor.needsPlexInvite).length;
-        const refreshErrorCount = donors.filter(
-          (donor) =>
-            donor &&
-            typeof donor.paypalRefreshError === 'string' &&
-            donor.paypalRefreshError.trim()
-        ).length;
-        const pendingCount = donors.filter(
-          (donor) =>
-            (donor.status || '').toLowerCase() === 'pending' &&
-            !donor.courtesyAccess
-        ).length;
-        const attentionCount = needsInviteCount + refreshErrorCount + openSupportCount;
+        const attentionCount = donors.filter(donor => getReviewNotes(donor).length > 0).length;
 
         const setMetric = (id, value) => {
           const el = document.getElementById(id);
@@ -3800,7 +3841,7 @@
         setNote(
           'metric-attention-note',
           attentionCount
-            ? `${refreshErrorCount} billing note${refreshErrorCount === 1 ? '' : 's'}, ${pendingCount} pending`
+            ? `${attentionCount} account${attentionCount === 1 ? '' : 's'} to review`
             : 'Everything calm'
         );
         setNote(
@@ -3824,6 +3865,9 @@
           pageStart + DONORS_PER_PAGE
         );
         donorsList.innerHTML = '';
+        const reviewSummary = document.getElementById('subscriber-review-summary');
+        if (reviewSummary) reviewSummary.textContent = `${filteredDonors.length} result${filteredDonors.length === 1 ? '' : 's'}`;
+        if (selectedDonorId && !pageDonors.some(donor => String(donor.id) === String(selectedDonorId))) closeDonorDetailModal();
 
         if (subscriberPageSummary) {
           subscriberPageSummary.textContent = filteredDonors.length
@@ -3850,8 +3894,18 @@
         if (pageDonors.length === 0) {
           const emptyMessage = document.createElement('div');
           emptyMessage.className = 'subscriber-list-empty';
-          emptyMessage.innerHTML =
-            '<strong>No matching subscribers</strong><span>Adjust the search or filters to see more users.</span>';
+          const hasSubscribers = Array.isArray(state.donors) && state.donors.length > 0;
+          emptyMessage.innerHTML = hasSubscribers
+            ? '<strong>No subscribers match this view</strong><span>Try a different search or reset the filters to see your community.</span>'
+            : '<strong>Your community starts here</strong><span>Invite a supporter or import existing Plex users using the actions above.</span>';
+          if (hasSubscribers) {
+            const reset = document.createElement('button');
+            reset.type = 'button';
+            reset.className = 'secondary';
+            reset.textContent = 'Reset filters';
+            reset.addEventListener('click', resetSubscriberFilters);
+            emptyMessage.appendChild(reset);
+          }
           donorsList.appendChild(emptyMessage);
           return;
         }
@@ -3861,6 +3915,11 @@
           const clone = template.content.cloneNode(true);
           const card = clone.querySelector('.donor-card');
           card.dataset.donorId = donor.id;
+          const selected = String(selectedDonorId) === String(donor.id);
+          card.classList.toggle('selected', selected);
+          card.setAttribute('aria-expanded', String(selected));
+          card.setAttribute('aria-controls', 'donor-detail-modal');
+          card.setAttribute('aria-haspopup', detailDesktop.matches ? 'false' : 'dialog');
 
           const nameEl = clone.querySelector('.donor-card-name');
           const emailEl = clone.querySelector('.donor-card-email');
@@ -3884,6 +3943,19 @@
           setupStateEl.hidden = Boolean(donor.hasPassword);
           setupStateEl.dataset.setupState = 'required';
           metaEl.hidden = !sourceLabel && Boolean(donor.hasPassword);
+          const notes = getReviewNotes(donor);
+          if (notes.length) {
+            if (notes.some(note => note.category === 'setup')) {
+              setupStateEl.hidden = true;
+              metaEl.hidden = !sourceLabel;
+            }
+            const review = document.createElement('span');
+            review.className = 'donor-card-review';
+            review.dataset.category = notes[0].category;
+            review.textContent = notes[0].label;
+            review.title = notes.map(note => note.label).join(' · ');
+            clone.querySelector('.donor-card-info').appendChild(review);
+          }
           const modifiedAt = donor.updatedAt || donor.createdAt || '';
           updatedEl.textContent = formatCompactDateTime(modifiedAt);
           updatedEl.title = modifiedAt ? formatDateTime(modifiedAt) : '';
@@ -3896,9 +3968,11 @@
 
           card.addEventListener('click', () => selectDonor(donor.id));
           card.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && detailDesktop.matches) closeDonorDetailModal();
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               selectDonor(donor.id);
+              if (detailDesktop.matches && donorDetailClose) donorDetailClose.focus({ preventScroll: true });
             }
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
@@ -3926,17 +4000,28 @@
         }
       }
 
+      function syncDonorDetailMode() {
+        if (!donorDetailModal || !donorsLayout) return;
+        const inline = detailDesktop.matches;
+        donorDetailModal.dataset.mode = inline ? 'inline' : 'dialog';
+        donorDetailModal.setAttribute('role', inline ? 'region' : 'dialog');
+        if (inline) donorDetailModal.removeAttribute('aria-modal');
+        else donorDetailModal.setAttribute('aria-modal', 'true');
+        const parent = inline ? donorsLayout : document.body;
+        if (donorDetailModal.parentElement !== parent) parent.appendChild(donorDetailModal);
+        const visible = !donorDetailModal.hidden;
+        donorsLayout.classList.toggle('has-detail', visible && inline);
+        if (detailPlaceholder) detailPlaceholder.hidden = visible;
+        document.documentElement.classList.toggle('donor-detail-modal-open', visible && !inline);
+        document.body.style.overflow = visible && !inline ? 'hidden' : '';
+      }
+
       function openDonorDetailModal() {
         if (!donorDetailModal || !donorDetail) {
           return;
         }
-        // Render the dialog at the document root. Dashboard panels use
-        // transforms for their entrance animation, which otherwise makes this
-        // fixed dialog position itself against a scrolled panel instead of the
-        // viewport.
-        if (donorDetailModal.parentElement !== document.body) {
-          document.body.appendChild(donorDetailModal);
-        }
+        // Reuse the same controls in a desktop pane or a viewport-level dialog.
+        // syncDonorDetailMode moves the container and updates its semantics.
         const wasHidden = donorDetailModal.hidden;
         // The dialog is reused between subscribers. Mobile browsers retain the
         // scroll position of the inner scroller while it is hidden, which can
@@ -3948,6 +4033,11 @@
         resetDialogScroll();
         donorDetailModal.hidden = false;
         donorDetail.hidden = false;
+        syncDonorDetailMode();
+        if (detailDesktop.matches) {
+          donorsLayout.scrollIntoView({ block: 'start', behavior: 'auto' });
+          return;
+        }
         document.documentElement.classList.add('donor-detail-modal-open');
         document.body.style.overflow = 'hidden';
         if (
@@ -3979,6 +4069,7 @@
           return;
         }
         donorDetailModal.hidden = true;
+        syncDonorDetailMode();
         if (donorDetail) {
           donorDetail.hidden = true;
         }
@@ -3988,7 +4079,10 @@
           selectedDonorId = null;
           document
             .querySelectorAll('.donor-card.selected')
-            .forEach((card) => card.classList.remove('selected'));
+            .forEach((card) => {
+              card.classList.remove('selected');
+              card.setAttribute('aria-expanded', 'false');
+            });
         }
         if (
           window.PlexDonateA11y &&
@@ -4020,6 +4114,7 @@
 
         // Update selected state in list
         document.querySelectorAll('.donor-card').forEach(card => {
+          card.setAttribute('aria-expanded', String(String(card.dataset.donorId) === String(donorId)));
           if (String(card.dataset.donorId) === String(donorId)) {
             card.classList.add('selected');
           } else {
@@ -5009,13 +5104,19 @@
 
       function renderEvents() {
         eventsList.innerHTML = '';
-        const eventsToShow = Array.isArray(state.events)
-          ? state.events.slice(0, 8)
-          : [];
+        const source = Array.isArray(state.events) ? state.events : [];
+        const filtered = source.filter(event => {
+          const payload = parseEventPayload(event.payload);
+          return (activityTone === 'all' || getEventTone(event.eventType, payload) === activityTone) &&
+            (!activityQuery || `${event.eventType} ${describeEvent(event.eventType, payload)} ${JSON.stringify(payload)}`.toLowerCase().includes(activityQuery));
+        });
+        const eventsToShow = filtered.slice(0, activityLimit);
+        document.getElementById('activity-summary').textContent = `${eventsToShow.length} of ${filtered.length} matching events`;
+        document.getElementById('activity-show-more').hidden = filtered.length <= activityLimit;
         if (eventsToShow.length === 0) {
           const li = document.createElement('li');
           li.style.border = 'none';
-          li.innerHTML = `<div class="empty-state">
+          li.innerHTML = source.length ? '<div class="empty-state"><strong>No matching activity</strong><span>Change the search or reset the filters to see recent events.</span></div>' : `<div class="empty-state">
             <div class="empty-state-icon"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></div>
             <span class="empty-state-title">No activity yet</span>
             <span class="empty-state-description">Webhook events and admin actions will appear here as they happen.</span>
@@ -5212,6 +5313,7 @@
             state.donors = donorsFromApi;
             state.plex = response.plex || null;
             state.events = response.events || [];
+            dashboardLoadError = '';
             applySettingsPayload(response.settings || {});
             applyPaypalPlanPayload(response.paypalPlan || null);
             state.shareLinks = response.shareLinks || [];
@@ -5231,6 +5333,7 @@
             state.support.loaded = true;
           } catch (err) {
             console.error('Failed to load dashboard data', err);
+            dashboardLoadError = `${err.message || 'Check your connection and try again.'} Previously loaded data, if available, is still shown.`;
             if (err && err.status === 429) {
               showDashboardToast(
                 err.message || 'Too many requests. Please wait before trying again.',
@@ -5239,24 +5342,6 @@
               );
               return;
             }
-            state.donors = [];
-            state.plex = null;
-            state.events = [];
-            state.shareLinks = [];
-            state.settings = null;
-            clearSettingsFormDirtyFlags();
-            state.paypalPlan = null;
-            state.paypalProduct = null;
-            state.paypalPlanError = '';
-            state.paypalPlanManageUrl = '';
-            state.paypalPlanLoading = false;
-            state.support = {
-              threads: [],
-              activeThreadId: null,
-              includeResolved: state.support.includeResolved,
-              error: '',
-              loaded: false,
-            };
           }
         } finally {
           try {
@@ -5291,6 +5376,7 @@
         }
 
         await loadDashboardData();
+        if (dashboardLoadError) return;
 
         const detailLines = ['Subscriber list refreshed with the latest dashboard data.'];
 
@@ -5718,19 +5804,66 @@
         });
       }
 
+      if (supportSearch) supportSearch.addEventListener('input', () => {
+        supportQuery = supportSearch.value.trim().toLowerCase();
+        renderSupportPanel();
+      });
+      if (supportReplyTextarea) supportReplyTextarea.addEventListener('input', () => {
+        if (state.support.activeThreadId) supportDrafts.set(state.support.activeThreadId, supportReplyTextarea.value);
+      });
+      document.getElementById('activity-search').addEventListener('input', event => {
+        activityQuery = event.target.value.trim().toLowerCase();
+        activityLimit = 20;
+        renderEvents();
+      });
+      document.getElementById('activity-tone').addEventListener('change', event => {
+        activityTone = event.target.value;
+        activityLimit = 20;
+        renderEvents();
+      });
+      document.getElementById('activity-reset').addEventListener('click', () => {
+        activityQuery = '';
+        activityTone = 'all';
+        activityLimit = 20;
+        document.getElementById('activity-search').value = '';
+        document.getElementById('activity-tone').value = 'all';
+        renderEvents();
+      });
+      document.getElementById('activity-show-more').addEventListener('click', () => {
+        const previousCount = eventsList.children.length;
+        activityLimit += 20;
+        renderEvents();
+        const nextEvent = eventsList.children[previousCount];
+        if (nextEvent) {
+          nextEvent.tabIndex = -1;
+          nextEvent.focus({ preventScroll: true });
+          nextEvent.scrollIntoView({ block: 'nearest' });
+        }
+      });
+      document.getElementById('workspace-retry').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try { await loadDashboardData(); }
+        finally { button.disabled = false; }
+      });
+
       if (supportRefreshButton) {
         supportRefreshButton.addEventListener('click', async () => {
           if (supportRefreshButton.disabled) {
             return;
           }
           supportRefreshButton.disabled = true;
+          supportRefreshButton.textContent = 'Refreshing…';
           try {
             const success = await loadSupportRequests();
             if (success) {
               showDashboardToast('Support requests refreshed.', 'success');
+            } else {
+              showDashboardToast('Support refresh failed. Use Refresh to try again.', 'error');
             }
           } finally {
             supportRefreshButton.disabled = false;
+            supportRefreshButton.textContent = 'Refresh';
           }
         });
       }
@@ -5766,6 +5899,7 @@
               },
             });
             if (payload && payload.thread && payload.thread.request) {
+              supportDrafts.delete(threadId);
               updateSupportThreadInState(payload.thread);
               state.support.loaded = true;
               state.support.activeThreadId = payload.thread.request.id;
@@ -6941,6 +7075,19 @@
           renderDonorsList();
         });
       }
+      if (donorsReviewFilter) donorsReviewFilter.addEventListener('change', () => {
+        currentReviewFilter = donorsReviewFilter.value;
+        currentDonorPage = 1;
+        renderDonorsList();
+      });
+      if (donorsClearFilters) donorsClearFilters.addEventListener('click', resetSubscriberFilters);
+      detailDesktop.addEventListener('change', () => {
+        document.querySelectorAll('.donor-card').forEach(card => card.setAttribute('aria-haspopup', detailDesktop.matches ? 'false' : 'dialog'));
+        if (!donorDetailModal || donorDetailModal.hidden) return;
+        if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(donorDetailModal);
+        syncDonorDetailMode();
+        if (!detailDesktop.matches && window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(donorDetailModal, donorDetailClose);
+      });
 
       if (subscriberPagePrevious) {
         subscriberPagePrevious.addEventListener('click', () => {
@@ -7195,6 +7342,13 @@
       }
       if (donorDetailModal) {
         donorDetailModal.addEventListener('keydown', (event) => {
+          if (detailDesktop.matches) {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              closeDonorDetailModal();
+            }
+            return;
+          }
           if (
             window.PlexDonateA11y &&
             typeof window.PlexDonateA11y.handleDialogKeydown === 'function'

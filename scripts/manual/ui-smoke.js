@@ -47,11 +47,35 @@ async function main() {
     await admin.getByRole('button', { name: /Manage .*Paid access/ }).waitFor();
     assert.equal(await admin.locator('#donors-list .donor-card').count(), 1);
     await admin.getByRole('button', { name: /Manage .*Paid access/ }).click();
+    await admin.getByRole('region', { name: /Paid Supporter|UI Review Member/, exact: true }).waitFor();
+    assert.equal(await admin.evaluate(() => document.body.style.overflow), '');
+    await noOverflow(admin, 'desktop subscriber details');
+    await admin.screenshot({ path: path.join(out, 'admin-subscriber-detail.png'), fullPage: true });
+    await admin.setViewportSize({ width: 390, height: 844 });
     await admin.getByRole('dialog', { name: /Paid Supporter|UI Review Member/, exact: true }).waitFor();
-    await admin.screenshot({ path: path.join(out, 'admin-subscriber-detail.png') });
+    assert.equal(await admin.evaluate(() => document.body.style.overflow), 'hidden');
+    await admin.screenshot({ path: path.join(out, 'admin-mobile-detail.png') });
     await admin.keyboard.press('Escape');
     await admin.getByRole('dialog', { name: /Paid Supporter|UI Review Member/, exact: true }).waitFor({ state: 'hidden' });
+    await admin.setViewportSize({ width: 1440, height: 1000 });
     await admin.locator('#donors-search').fill('');
+    await admin.locator('#donors-review-filter').selectOption('setup');
+    assert.ok(await admin.locator('#donors-list .donor-card').count() > 0);
+    assert.equal(await admin.locator('#donors-list').getByRole('button', { name: /Paid access/ }).count(), 0);
+    await admin.locator('#donors-review-filter').selectOption('billing');
+    await admin.getByText('No subscribers match this view', { exact: true }).waitFor();
+    await admin.locator('#donors-list').getByRole('button', { name: 'Reset filters' }).click();
+    assert.equal(await admin.locator('#donors-review-filter').inputValue(), 'all');
+    await admin.locator('#donors-sort').selectOption('attention-desc');
+    assert.equal(await admin.locator('#donors-list .donor-card-review').count(), 3);
+    await admin.locator('#donors-clear-filters').click();
+    await admin.getByRole('button', { name: /Manage .*Paid access/ }).click();
+    await admin.getByRole('button', { name: /Manage Trial Supporter, Trial access/ }).click();
+    await admin.getByRole('region', { name: 'Trial Supporter', exact: true }).waitFor();
+    assert.equal(await admin.locator('#donors-list .donor-card.selected').count(), 1);
+    await admin.screenshot({ path: path.join(out, 'admin-review-workspace.png'), fullPage: true });
+    await admin.keyboard.press('Escape');
+    await admin.locator('#donor-detail-modal').waitFor({ state: 'hidden' });
     for (const name of ['integration', 'notifications', 'support', 'logs', 'account', 'donors']) {
       await admin.locator(`#dashboard-tab-${name}`).click();
       await admin.locator(`#dashboard-view-${name}`).waitFor({ state: 'visible' });
@@ -74,6 +98,8 @@ async function main() {
     await member.locator('#login-password').fill(memberPassword);
     await member.locator('#login-button').click();
     await member.locator('#dashboard-panel').waitFor({ state: 'visible' });
+    await member.locator('#member-next-library').waitFor({ state: 'visible' });
+    assert.equal(await member.locator('#member-next-title').textContent(), 'Your membership is active');
     await member.screenshot({ path: path.join(out, 'member-home.png'), fullPage: true });
     await noOverflow(member, 'member desktop');
     assert.equal(await member.locator('#profile-form').isVisible(), false);
@@ -117,8 +143,39 @@ async function main() {
     await member.locator('#profile-name').fill(originalName);
     await member.locator('#profile-save').click();
     await member.locator('#profile-status').filter({ hasText: /saved|updated/i }).waitFor();
+    // Exercise guidance against mocked response states, without changing the database.
+    let guidanceScenario = {};
+    await member.route('**/api/customer/session*', async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.donor = { ...body.donor, ...guidanceScenario };
+      await route.fulfill({ response, json: body });
+    });
+    for (const scenario of [
+      { donor: { emailVerified: false, hasPassword: false }, title: 'Verify your email address', target: 'plex' },
+      { donor: { hasPassword: false }, title: 'Finish securing your account', target: 'settings' },
+      { donor: { plexLinked: false }, title: 'Connect your Plex account', target: 'plex' },
+      { donor: { status: 'trial', accessExpiresAt: new Date(Date.now() + 86400000).toISOString() }, title: 'Your trial is ending soon', target: 'plex' },
+      { donor: { courtesyAccess: true, status: 'cancelled' }, title: 'Your complimentary access is active', target: 'library' },
+    ]) {
+      guidanceScenario = scenario.donor;
+      await member.reload();
+      await member.locator('#dashboard-panel').waitFor({ state: 'visible' });
+      await member.locator('#dashboard-tab-account').click();
+      assert.equal(await member.locator('#member-next-title').textContent(), scenario.title);
+      await noOverflow(member, `guidance ${scenario.title}`);
+      if (scenario.target === 'library') {
+        await member.locator('#member-next-library').waitFor({ state: 'visible' });
+        if (scenario.donor.courtesyAccess) assert.equal(await member.locator('#member-status').getAttribute('data-status'), 'active');
+      }
+      else {
+        await member.locator('#dashboard-setup-link').click();
+        await member.locator(`#dashboard-tabpanel-${scenario.target}`).waitFor({ state: 'visible' });
+      }
+    }
+    await member.unroute('**/api/customer/session*');
     assert.deepEqual(errors, [], 'No browser runtime errors');
-    console.log('UI smoke passed: sign-in, sidebar and tab navigation, keyboard navigation, subscriber filtering/dialog, member profile save, shortcuts, password navigation, themes, and responsive overflow at 320px and 390px.');
+    console.log('UI smoke passed: sign-in, navigation, responsive subscriber pane/dialog, review filtering and reset, member guidance states and actions, profile save, themes, and overflow at 320px and 390px.');
   } finally {
     await browser.close();
   }

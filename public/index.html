@@ -28,7 +28,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/admin.css?v=ios-donor-modal-20260729" />
-    <link rel="stylesheet" href="/ui.css?v=overhaul-20261019" />
+    <link rel="stylesheet" href="/ui.css?v=usability-20261019" />
   </head>
   <body>
     <a href="#dashboard" class="skip-link">Skip to dashboard</a>
@@ -286,6 +286,7 @@
           </div>
           <div class="sidebar-bottom"><span class="sidebar-caption">Member experience</span><a href="/dashboard" class="sidebar-portal-link">Open member portal <span aria-hidden="true">↗</span></a><div class="sidebar-footnote">Membership, made simple.</div></div>
         </nav>
+        <div id="workspace-load-error" class="workspace-load-error" hidden role="alert"><div><strong>Dashboard data could not be refreshed</strong><p id="workspace-load-error-message"></p></div><button type="button" id="workspace-retry" class="secondary">Try again</button></div>
         <section class="panel system-health-panel" id="admin-setup-checklist">
           <div class="setup-checklist-header">
             <div>
@@ -744,6 +745,7 @@
                     <span>Sort by</span>
                     <select id="donors-sort">
                       <option value="updated-desc">Recently updated</option>
+                      <option value="attention-desc">Needs review first</option>
                       <option value="created-desc">Newest added</option>
                       <option value="created-asc">Oldest added</option>
                       <option value="name-asc">Name A–Z</option>
@@ -754,6 +756,7 @@
                   </label>
                 </div>
 
+                <div class="subscriber-review-bar"><label for="donors-review-filter">Review focus</label><select id="donors-review-filter"><option value="all">All subscribers</option><option value="attention">Needs review</option><option value="billing">Billing issues</option><option value="plex">Plex invites needed</option><option value="setup">Setup incomplete</option><option value="expiring">Trials ending soon</option><option value="access">Access needs review</option></select><button type="button" class="secondary" id="donors-clear-filters">Reset filters</button><span id="subscriber-review-summary" role="status" aria-live="polite"></span></div>
                 <!-- Paginated subscriber list and management dialog -->
                 <div class="donors-layout">
                   <div class="subscriber-list-shell">
@@ -772,6 +775,7 @@
                       </div>
                     </div>
                   </div>
+                  <div id="subscriber-detail-placeholder" class="subscriber-detail-placeholder"><span class="action-symbol" aria-hidden="true">→</span><h3>Keep the whole picture in view.</h3><p>Select a subscriber to review their access, billing, and actions alongside the list.</p><span>On smaller screens, details open in a dialog.</span></div>
                   <div
                     class="donor-detail-modal"
                     id="donor-detail-modal"
@@ -937,6 +941,7 @@
                 </div>
               </div>
               <p id="support-error" class="form-status" hidden></p>
+              <div class="support-search-bar"><label for="support-search">Find a conversation</label><input type="search" id="support-search" placeholder="Search subject, member, or message" /><span id="support-summary" role="status" aria-live="polite"></span></div>
               <div class="support-layout">
                 <div class="support-request-list" id="support-request-list"></div>
                 <div class="support-conversation" id="support-conversation" hidden>
@@ -1316,7 +1321,9 @@
                   </p>
                 </div>
               </div>
+              <div class="activity-filters"><label for="activity-search">Search activity<input id="activity-search" type="search" placeholder="Event, member, or details" /></label><label for="activity-tone">Event category<select id="activity-tone"><option value="all">All categories</option><option value="danger">Errors & access changes</option><option value="warning">Warnings & pending</option><option value="success">Completed actions</option><option value="info">Information</option></select></label><button type="button" id="activity-reset" class="secondary">Reset filters</button><span id="activity-summary" role="status" aria-live="polite"></span></div>
               <ul id="events-list" class="events-list"></ul>
+              <button type="button" id="activity-show-more" class="secondary" hidden>Show more activity</button>
             </section>
           </div>
         </div>
@@ -1589,6 +1596,7 @@
       </div>
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
-    <script src="/admin.js?v=overhaul-20261019"></script>
+    <script src="/ui-state.js?v=usability-20261019"></script>
+    <script src="/admin.js?v=usability-20261019"></script>
   </body>
 </html>

@@ -22,23 +22,72 @@ The initial color and consistency pass has been expanded into a redesign of the 
 
 ## Verification
 
-- `npm test`: **184 passed, 0 failed**.
+- `npm test`: **188 passed, 0 failed** (including four state-guidance regression tests).
 - `git diff --check` and JavaScript syntax checks passed.
 - Headless Chromium checks used the repository's isolated, seeded test environment with temporary credentials and a temporary database.
 - Verified Admin and member login; all six sections for both roles; subscriber search, detail dialog, and Escape dismissal; up/down sidebar navigation; member shortcuts; profile save; and Change password navigation.
 - Checked both themes, desktop layout, and every section for horizontal overflow at 390px and 320px. No browser runtime errors occurred.
 - Screenshots were reviewed and iterated to correct membership-card contrast, helper-text contrast, stale directional copy, and mobile subscriber truncation.
-- Authentication, billing, access-management, API, and external-service logic are unchanged. UI-specific JavaScript changes only select existing panels and support vertical keyboard navigation.
+- Authentication, billing, access-management, API, and external-service logic are unchanged. Client behavior also includes state guidance, panel navigation, read retries, in-memory reply drafts, and local search/filter controls.
 
 ## Previews
 
 - [Admin Subscribers](artifacts/ui-overhaul/admin-subscribers.png)
+- [Admin subscriber review workspace](artifacts/ui-overhaul/admin-review-workspace.png)
 - [Member Home](artifacts/ui-overhaul/member-home.png)
 - [Member Account](artifacts/ui-overhaul/member-account.png)
 - [Admin login](artifacts/ui-overhaul/admin-login.png)
 - [Member login](artifacts/ui-overhaul/member-login.png)
 - [Admin mobile](artifacts/ui-overhaul/admin-mobile.png)
 - [Member mobile](artifacts/ui-overhaul/member-mobile-390.png)
+
+## Follow-up: actionable guidance and subscriber review
+
+- Member Home now highlights one next step using known email/password, Plex-link, access, and trial-expiration states. Complete memberships offer a Plex shortcut. Three setup indicators show account readiness, Plex linking, and recorded access.
+- Complimentary memberships show an active access badge even when an unrelated billing subscription was canceled.
+- Verification takes priority over password setup when both are incomplete, because unverified accounts cannot use the password form yet. Courtesy access remains independent of canceled billing, and paid upgrades ignore an old trial expiration date.
+- The member response does not reliably expose Plex invitation acceptance. The UI does not infer acceptance from a referral link or claim that library access has been checked.
+- At widths of 1280px and above, selecting a subscriber keeps their detail pane beside the list. Smaller widths retain the original modal. Resizing updates dialog semantics, focus handling, and scroll locking without losing the selection.
+- Admin review labels, review filters, and a “Needs review first” sort highlight known billing-refresh failures, needed Plex invites, incomplete setup, expiring trials, and access issues. The attention metric counts accounts rather than multiple issues on the same account.
+- Empty states distinguish an empty community from filters with no matches; Reset filters restores the full list. Selection is cleared if the selected record leaves the current result page.
+- Browser smoke coverage now includes desktop/mobile detail modes, resize transitions, review filters/reset, and mocked member response states. These state scenarios do not change the database.
+
+The underlying access grants, payment processing, permissions, and API responses are unchanged.
+
+## Usability and accessibility review
+
+The review found and fixed these issues:
+
+- A failed Admin refresh discarded displayed data and could still show a success notice. Refresh errors now retain loaded data, display a clear warning, and offer a read-only retry.
+- A failed member session load had no recovery control. It now shows a compact error card with Try again, and non-success HTTP responses are handled as errors.
+- Support refresh and conversation switching erased unsent replies. Drafts now stay in memory per conversation, survive failed sends and refreshes, clear after a successful send, and are discarded on logout or page closure.
+- Confirmation/notice dialogs did not contain Tab focus. They now use the existing focus trap and restore focus when dismissed. Desktop subscriber cards also expose the correct popup semantics and let keyboard users enter the detail pane.
+- Some support status labels failed the selected 4.5:1 contrast check in light mode. Warning and secondary text colors were strengthened. Onboarding error/success colors now take precedence over a page-specific accent rule.
+- Smooth scrolling now honors reduced-motion preferences. Mobile text controls use at least 16px text, and narrow navigation wraps badges within its buttons.
+- Activity icons overlapped titles, and member error cards stretched to full page height. Both layouts were corrected.
+
+Support Inbox now includes conversation search, result/open counts, a clearer selected conversation, and explicit refresh status. Activity Log includes text/category filters, result counts, reset controls, and Show more for loaded events beyond the first 20.
+
+### Additional browser verification
+
+`npm run test:ui:usability` uses the same temporary test-instance credentials and optional Playwright setup as `test:ui`. Its screenshots are under `artifacts/ui-usability/`.
+
+- Simulated failed dashboard/support refreshes and confirmed records and drafts remain visible.
+- Simulated slow and failed profile saves, including disabled submit, busy state, re-enablement, and preserved input.
+- Tested per-thread drafts, mocked failed/successful support replies, dialog focus containment/restoration, search, empty results, activity categories, Show more, and narrow layouts.
+- Checked selected support/member text contrast in both themes, reduced-motion styles, forced-colors layout, and 320px/390px widths with long names and unbroken content.
+- Created a setup link without an email recipient in the isolated instance; checked new-member password mismatch and mocked save failure. Recovery request failure/retry was also mocked. No real support messages or recovery/verification emails were sent.
+- Existing smoke coverage includes expiring trials, expired-access classification, and courtesy access independent of billing.
+
+This is a targeted browser audit, not a full WCAG certification or a screen-reader/hardware test. Live payment, Plex authorization, and email delivery remain outside the browser walkthrough.
+
+### Usability previews
+
+- [Support Inbox](artifacts/ui-usability/admin-support.png)
+- [Support Inbox in dark mode](artifacts/ui-usability/admin-support-dark.png)
+- [Activity Log](artifacts/ui-usability/admin-activity.png)
+- [Member load recovery](artifacts/ui-usability/member-load-retry.png)
+- [New-member validation](artifacts/ui-usability/member-onboarding.png)
 
 ## Repeat the browser checks
 

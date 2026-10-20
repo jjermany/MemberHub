@@ -1143,7 +1143,7 @@ const state = {
 
       function showError(message) {
         loadingPanel.classList.add('hidden');
-        errorPanel.textContent = message || 'Something went wrong.';
+        document.getElementById('dashboard-error-message').textContent = message || 'Check your connection and try again.';
         errorPanel.classList.remove('hidden');
         app.classList.add('hidden');
       }
@@ -2351,6 +2351,22 @@ const state = {
         }
 
         const donor = data.donor || {};
+        if (window.MemberHubUIState) {
+          const next = window.MemberHubUIState.getMemberNextStep(data);
+          const section = document.getElementById('member-next-step');
+          section.dataset.tone = next.tone;
+          document.getElementById('member-next-title').textContent = next.title;
+          document.getElementById('member-next-copy').textContent = next.copy;
+          dashboardSetupLink.textContent = next.label;
+          dashboardSetupLink.dataset.nextTarget = next.target;
+          dashboardSetupLink.classList.toggle('hidden', next.target === 'library');
+          document.getElementById('member-next-library').classList.toggle('hidden', next.target !== 'library');
+          ['account', 'plex', 'access'].forEach((key, index) => {
+            const item = document.getElementById(`member-progress-${key}`);
+            item.dataset.complete = String(next.progress[index]);
+            item.setAttribute('aria-label', `${item.textContent}: ${next.progress[index] ? 'complete' : 'incomplete'}`);
+          });
+        }
         const emailVerified = Boolean(donor.emailVerified);
         if (emailVerified) {
           applyPlexLinkState(donor, data.plexLink || null);
@@ -2400,7 +2416,7 @@ const state = {
             : 'Setup & billing';
         }
         if (memberStatusEl) {
-          memberStatusEl.dataset.status = normalizedStatus;
+          memberStatusEl.dataset.status = courtesyAccess ? 'active' : normalizedStatus;
           memberStatusEl.textContent = courtesyAccess
             ? donor.subscriptionId && normalizedStatus === 'active'
               ? 'Complimentary + supporting'
@@ -2930,11 +2946,18 @@ const state = {
           const response = await sessionFetch('/api/customer/session');
           const payload = await response.json();
           updateSessionTokenFromResponse(payload);
+          if (!response.ok) throw new Error(payload.error || 'Unable to load your dashboard. Try again.');
           renderDashboard(payload);
         } catch (err) {
           showError(err.message);
         }
       }
+
+      document.getElementById('dashboard-retry').addEventListener('click', async (event) => {
+        event.currentTarget.disabled = true;
+        try { await fetchSession(); }
+        finally { document.getElementById('dashboard-retry').disabled = false; }
+      });
 
       if (forgotPasswordLink) {
         forgotPasswordLink.addEventListener('click', (event) => {
@@ -3119,7 +3142,7 @@ const state = {
           setActiveDashboardTab(target);
           const panel = dashboardTabPanels.find((item) => item.getAttribute('data-dashboard-panel') === target);
           if (panel) {
-            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            panel.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
             panel.focus({ preventScroll: true });
           }
         });
@@ -3129,7 +3152,7 @@ const state = {
         changePasswordButton.addEventListener('click', () => {
           setActiveDashboardTab('settings');
           if (passwordPanel) {
-            passwordPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            passwordPanel.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
           }
           window.setTimeout(() => {
             if (passwordNew) {
@@ -3145,10 +3168,11 @@ const state = {
 
       if (dashboardSetupLink) {
         dashboardSetupLink.addEventListener('click', () => {
-          setActiveDashboardTab('plex');
-          const setupPanel = document.getElementById('dashboard-tabpanel-plex');
+          const target = dashboardSetupLink.dataset.nextTarget === 'settings' ? 'settings' : 'plex';
+          setActiveDashboardTab(target);
+          const setupPanel = document.getElementById(`dashboard-tabpanel-${target}`);
           if (setupPanel) {
-            setupPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            setupPanel.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
             window.setTimeout(() => {
               try {
                 setupPanel.focus();
@@ -3829,6 +3853,7 @@ const state = {
         event.preventDefault();
         setStatusText(profileStatus, 'Saving…', 'info');
         profileSave.disabled = true;
+        profileForm.setAttribute('aria-busy', 'true');
         try {
           const response = await sessionFetch('/api/customer/profile', {
             method: 'POST',
@@ -3852,6 +3877,7 @@ const state = {
           setStatusText(profileStatus, err.message, 'error');
         } finally {
           profileSave.disabled = false;
+          profileForm.setAttribute('aria-busy', 'false');
         }
       });
 

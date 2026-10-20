@@ -26,7 +26,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/dashboard.css?v=ui-components-20260728" />
-    <link rel="stylesheet" href="/ui.css?v=overhaul-20261019" />
+    <link rel="stylesheet" href="/ui.css?v=usability-20261019" />
   </head>
   <body>
     <a href="#app" class="skip-link">Skip to dashboard</a>
@@ -39,7 +39,7 @@
         <span>Loading your dashboard</span>
       </div>
     </div>
-    <div id="error-panel" class="panel supporter-panel error hidden" role="alert" aria-live="assertive"></div>
+    <div id="error-panel" class="panel supporter-panel error hidden" role="alert" aria-live="assertive"><h2>We couldn’t load your dashboard</h2><p id="dashboard-error-message"></p><button type="button" id="dashboard-retry" class="button-primary">Try again</button></div>
     <div id="app" class="hidden">
       <main class="canvas">
         <section
@@ -355,6 +355,17 @@
               tabindex="0"
             >
               <div class="section-intro"><span class="workspace-eyebrow">Your member space</span><h1>Welcome home.</h1><p>Everything you need to enjoy your membership.</p></div>
+              <section id="member-next-step" class="member-next-step" aria-labelledby="member-next-title" data-tone="info">
+                <div class="next-step-copy"><span class="workspace-eyebrow">Your next step</span><h2 id="member-next-title">Review your membership</h2><p id="member-next-copy">Your next step will appear here when your account has loaded.</p></div>
+                <div class="next-step-action">                    <button
+                      id="dashboard-setup-link"
+                      class="button-primary"
+                      type="button"
+                    >
+                      Continue setup
+                    </button><a id="member-next-library" class="button-link button-primary hidden" href="https://app.plex.tv/" target="_blank" rel="noopener">Open Plex <span aria-hidden="true">↗</span></a></div>
+                <ol class="member-setup-progress" aria-label="Membership setup"><li id="member-progress-account">Account ready</li><li id="member-progress-plex">Plex connected</li><li id="member-progress-access">Access active</li></ol>
+              </section>
               <article class="surface membership-card">
                 <div class="membership-card-heading"><span class="workspace-eyebrow">Membership overview</span></div>
                 <div class="profile-summary">
@@ -370,13 +381,7 @@
                       data-status="pending"
                       >pending</span
                     >
-                    <button
-                      id="dashboard-setup-link"
-                      class="button-primary"
-                      type="button"
-                    >
-                      Continue setup
-                    </button>
+
                     <button
                       id="change-password-button"
                       class="button-secondary"
@@ -984,6 +989,7 @@
       </div>
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
-    <script src="/dashboard.js?v=overhaul-20261019"></script>
+    <script src="/ui-state.js?v=usability-20261019"></script>
+    <script src="/dashboard.js?v=usability-20261019"></script>
   </body>
 </html>
