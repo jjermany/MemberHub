@@ -132,3 +132,9 @@ Overview is the default landing page; existing `#view-donors` links still open S
 - Leaving Subscribers closes its detail pane, preventing a later viewport resize from reopening it over another section.
 
 Validation: `ui-overview.js`, `ui-smoke.js`, and `ui-usability.js` passed against the isolated test instance. Overview coverage includes queue limits/ranking, resolved-thread exclusion, correct drill-through, retained data/retry, empty states, direct links, and 320px/390px layouts in addition to desktop and dark-theme previews. Synthetic records were supplied through browser request mocks. Screenshots are under `artifacts/ui-overview/`. Run `node scripts/manual/ui-overview.js` using the same environment variables as the other browser checks.
+
+## Desktop height correction — October 31, 2026
+
+Overview queue actions now sit in their headers. Desktop headers and short-screen spacing are more compact without shrinking body text. The subscriber workspace measures the actual space below its toolbar and gives the list and detail pane a shared height, with pagination outside the scrolling records. Expanded controls, short viewports, and narrower/zoomed layouts fall back to normal page scrolling when there is insufficient room. ResizeObserver updates the height after toolbar, error-banner, or viewport changes. Desktop entry transforms and automatic subscriber-selection page scrolling were removed so selection does not shift the workspace.
+
+Validation: the Overview browser checks now cover 1366×768, 1440×900, and 1920×1080, asserting visible queue actions/pagination, matching pane heights, and unchanged page scroll on selection. Expanded filter/page controls, a 600px-high viewport, and a 960×540 reflow were exercised. Existing UI smoke and 137-subscriber pagination checks also passed. Screenshots are under `artifacts/ui-overview/overview-1366.png` and `artifacts/ui-overview/subscribers-1366.png` (plus larger sizes). Changes remain local.

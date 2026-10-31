@@ -815,3 +815,55 @@ html.donor-detail-modal-open #theme-toggle { visibility: hidden; }
 #dashboard-view-overview > .admin-metric-grid { margin: 0; }
 #dashboard-view-overview .overview-queues { margin: 0; }
 :root[data-ui-shell='admin'] .overview-item { justify-content: stretch; justify-items: start; }
+
+/* Desktop height is a shared budget, not separate viewport-sized panels. */
+.overview-queue-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; }
+.overview-queue-heading h3 { margin: 0; }
+.overview-queue-heading p { grid-column: 1 / -1; }
+.overview-queue-heading > button { grid-column: 2; grid-row: 1; font-size: 0.75rem; }
+@media (min-width: 1280px) {
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) .container { padding-top: 20px; padding-bottom: 20px; }
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header { padding-bottom: 16px; }
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header .page-kicker,
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header .page-subtitle { display: none; }
+  .donors-panel-header { margin-bottom: 12px; }
+  .subscriber-list-toolbar:not(:has(details[open])) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .subscriber-list-toolbar { padding: 12px 16px; }
+  .subscriber-list-shell .donors-list { max-height: none; overflow-y: visible; }
+  .donors-layout.fits-viewport { height: var(--subscriber-workspace-height); align-items: stretch; }
+  .fits-viewport .subscriber-list-shell { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+  .fits-viewport .subscriber-list-shell .donors-list { flex: 1; min-height: 0; overflow-y: auto; }
+  .fits-viewport .subscriber-list-shell > :not(.donors-list) { flex-shrink: 0; }
+  .fits-viewport .subscriber-pagination:not(.subscriber-pagination-top) { padding: 10px 14px; gap: 8px; }
+  .fits-viewport .subscriber-detail-placeholder:not([hidden]) { min-height: 0; }
+  .fits-viewport .donor-detail-modal[data-mode='inline'] { position: static; height: 100%; min-height: 0; }
+  .fits-viewport .donor-detail-modal[data-mode='inline'] .donor-detail { height: 100%; max-height: 100%; overscroll-behavior-y: contain; }
+  .donors-layout:not(.fits-viewport) .donor-detail-modal[data-mode='inline'] { position: static; }
+  .donors-layout:not(.fits-viewport) .donor-detail-modal[data-mode='inline'] .donor-detail { max-height: none; }
+}
+@media (min-width: 1280px) and (max-height: 900px) {
+  #dashboard-view-overview { gap: 14px; }
+  #dashboard-view-overview .overview-queue { padding: 18px; gap: 10px; }
+  :root[data-ui-shell='admin'] .overview-item { padding: 10px 6px; gap: 4px; }
+  #dashboard-view-overview .system-health-panel { margin-bottom: 0; }
+  .subscriber-list-shell .donor-card { padding: 12px 16px; gap: 5px 10px; }
+}
+@media (max-width: 1279px) {
+  .subscriber-list-shell .donors-list { max-height: none; overflow-y: visible; }
+}
+@media (max-width: 640px) {
+  .overview-queue-heading { grid-template-columns: 1fr; }
+  .overview-queue-heading > button { grid-column: 1; grid-row: auto; justify-self: start; }
+}
+@media (min-width: 1280px) {
+  :root[data-ui-shell='admin'] #dashboard :is(.dashboard-view, .panel) { animation: none; }
+  .donors-layout { overflow-anchor: none; }
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) .theme-toggle-icon { top: 20px; }
+}
+@media (min-width: 1280px) and (max-height: 800px) {
+  #dashboard-view-overview { gap: 12px; }
+  #dashboard-view-overview .overview-queue { padding: 14px 18px; gap: 8px; margin: 0; }
+  :root[data-ui-shell='admin'] #dashboard-view-overview .overview-item { padding-block: 8px; gap: 2px; }
+  :root[data-ui-shell='admin'] #dashboard-view-overview .admin-metric-card { padding-block: 10px; }
+  :root[data-ui-shell='admin'] #dashboard-view-overview .system-health-panel { padding-block: 8px; margin: 0; }
+}

@@ -42,6 +42,44 @@ async function main() {
     assert.equal(await page.locator('#overview-support-count').innerText(), '6');
     assert.equal(await page.locator('#overview-support-list li').count(), 5);
     assert.match(await page.locator('#overview-support-list li').first().innerText(), /Support question 1/);
+    for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('#dashboard-tab-overview').click();
+      await page.evaluate(() => scrollTo(0, 0));
+      for (const action of ['attention', 'support']) {
+        const box = await page.locator(`[data-overview-action="${action}"]`).boundingBox();
+        assert.ok(box.y >= 0 && box.y + box.height <= height, `Overview action fits ${width}x${height}`);
+      }
+      await page.screenshot({ path: path.join(output, `overview-${width}.png`), fullPage: true, animations: 'disabled' });
+      await page.locator('#dashboard-tab-donors').click();
+      await page.waitForFunction(() => document.querySelector('.donors-layout').classList.contains('fits-viewport'));
+      await page.evaluate(() => scrollTo(0, 0));
+      const before = await page.evaluate(() => scrollY);
+      await page.locator('.donor-card').first().click();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await page.evaluate(() => scrollY), before, 'Selecting a subscriber must not scroll the page');
+      const bounds = await page.evaluate(() => {
+        const box = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+        return { list: box('.subscriber-list-shell'), detail: box('.donor-detail'), pagination: box('#subscriber-pagination') };
+      });
+      assert.ok(bounds.pagination.bottom <= height, `Pagination visible at ${width}x${height}`);
+      assert.ok(Math.abs(bounds.detail.bottom - bounds.list.bottom) <= 2, 'List and details share height');
+      await page.screenshot({ path: path.join(output, `subscribers-${width}.png`), fullPage: false, animations: 'disabled' });
+      await page.locator('#subscriber-filter-options > summary').click();
+      await page.locator('.subscriber-page-options > summary').click();
+      await page.locator('#donors-status-filter').selectOption('all');
+      await page.locator('#subscriber-page-size').selectOption('30');
+      await page.locator('#subscriber-filter-options > summary').click();
+      await page.locator('.subscriber-page-options > summary').click();
+    }
+    // A short/zoomed viewport falls back to normal page scrolling.
+    await page.setViewportSize({ width: 1366, height: 600 });
+    await page.waitForFunction(() => !document.querySelector('.donors-layout').classList.contains('fits-viewport'));
+    await page.setViewportSize({ width: 960, height: 540 });
+    await page.keyboard.press('Escape');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator('#dashboard-tab-overview').click();
     await page.screenshot({ path: path.join(output, 'desktop.png'), fullPage: true, animations: 'disabled' });
     await page.locator('#overview-attention-list button').first().click();
     await page.locator('#dashboard-view-donors').waitFor({ state: 'visible' });

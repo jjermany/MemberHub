@@ -28,7 +28,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/admin.css?v=ios-donor-modal-20260729" />
-    <link rel="stylesheet" href="/ui.css?v=overview-20261031" />
+    <link rel="stylesheet" href="/ui.css?v=desktop-height-20261031" />
   </head>
   <body>
     <a href="#dashboard" class="skip-link">Skip to dashboard</a>
@@ -323,17 +323,15 @@
 
             <div class="overview-queues">
               <section class="panel overview-queue" aria-labelledby="overview-attention-title">
-                <div class="overview-queue-heading"><h3 id="overview-attention-title">Needs attention <span id="overview-attention-count" class="overview-count">0</span></h3><p class="muted-text">Billing, access, and unfinished setup. Highest priority first.</p></div>
+                <div class="overview-queue-heading"><h3 id="overview-attention-title">Needs attention <span id="overview-attention-count" class="overview-count">0</span></h3><p class="muted-text">Billing, access, and unfinished setup. Highest priority first.</p><button type="button" class="secondary" data-overview-action="attention">View all needing review</button></div>
                 <ul id="overview-attention-list" class="overview-list"></ul>
                 <p id="overview-attention-empty" class="muted-text">No accounts need review.</p>
-                <button type="button" class="secondary" data-overview-action="attention">View all needing review</button>
               </section>
               <section class="panel overview-queue" aria-labelledby="overview-support-title">
-                <div class="overview-queue-heading"><h3 id="overview-support-title">Open support <span id="overview-support-count" class="overview-count">0</span></h3><p class="muted-text">Unresolved conversations, oldest update first.</p></div>
+                <div class="overview-queue-heading"><h3 id="overview-support-title">Open support <span id="overview-support-count" class="overview-count">0</span></h3><p class="muted-text">Unresolved conversations, oldest update first.</p><button type="button" class="secondary" data-overview-action="support">Open support inbox</button></div>
                 <p id="overview-support-error" role="status" hidden></p>
                 <ul id="overview-support-list" class="overview-list"></ul>
                 <p id="overview-support-empty" class="muted-text">No open support requests.</p>
-                <button type="button" class="secondary" data-overview-action="support">Open support inbox</button>
               </section>
             </div>
         <section class="panel system-health-panel" id="admin-setup-checklist">
@@ -1650,6 +1648,6 @@
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
     <script src="/ui-state.js?v=subscriber-navigation-20261019"></script>
-    <script src="/admin.js?v=overview-20261031"></script>
+    <script src="/admin.js?v=desktop-height-20261031"></script>
   </body>
 </html>

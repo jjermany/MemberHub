@@ -4128,7 +4128,6 @@
         donorDetail.hidden = false;
         syncDonorDetailMode();
         if (detailDesktop.matches) {
-          donorsLayout.scrollIntoView({ block: 'start', behavior: 'auto' });
           return;
         }
         document.documentElement.classList.add('donor-detail-modal-open');
@@ -7184,6 +7183,36 @@
         renderDonorsList();
       });
       if (donorsClearFilters) donorsClearFilters.addEventListener('click', resetSubscriberFilters);
+      // Use the space below the actual toolbar, rather than a fraction of the
+      // whole viewport. Document coordinates keep this stable while scrolling.
+      let workspaceSizeFrame = null;
+      function scheduleSubscriberWorkspaceSize() {
+        if (workspaceSizeFrame !== null) return;
+        workspaceSizeFrame = window.requestAnimationFrame(() => {
+          workspaceSizeFrame = null;
+          if (!donorsLayout || !donorsLayout.getClientRects().length) return;
+          const top = Math.ceil(donorsLayout.getBoundingClientRect().top + window.scrollY);
+          const available = window.innerHeight - top - 20;
+          const pageOptions = document.querySelector('.subscriber-page-options');
+          const subscriberPagination = document.getElementById('subscriber-pagination');
+          const controlsHeight = (pageOptions ? pageOptions.offsetHeight : 0)
+            + (subscriberPagination ? subscriberPagination.offsetHeight : 0);
+          const fit = detailDesktop.matches && window.innerHeight >= 700
+            && available >= Math.max(280, controlsHeight + 140);
+          donorsLayout.style.setProperty('--subscriber-workspace-height', `${Math.max(280, available)}px`);
+          donorsLayout.classList.toggle('fits-viewport', fit);
+        });
+      }
+      if (donorsLayout && typeof ResizeObserver !== 'undefined') {
+        const workspaceObserver = new ResizeObserver(scheduleSubscriberWorkspaceSize);
+        ['#dashboard-view-donors', '.container > header', '#workspace-load-error',
+          '.subscriber-list-toolbar', '.subscriber-review-bar', '.subscriber-page-options',
+          '#subscriber-pagination'].forEach(selector => {
+          const element = document.querySelector(selector);
+          if (element) workspaceObserver.observe(element);
+        });
+        window.addEventListener('resize', scheduleSubscriberWorkspaceSize);
+      }
       detailDesktop.addEventListener('change', () => {
         document.querySelectorAll('.donor-card').forEach(card => card.setAttribute('aria-haspopup', detailDesktop.matches ? 'false' : 'dialog'));
         if (!donorDetailModal || donorDetailModal.hidden) return;
