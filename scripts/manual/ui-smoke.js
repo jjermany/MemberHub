@@ -41,6 +41,8 @@ async function main() {
     await admin.locator('#password').fill(adminPassword);
     await admin.locator('#login-submit').click();
     await admin.locator('#dashboard').waitFor({ state: 'visible' });
+    await admin.locator('#dashboard-view-overview').waitFor({ state: 'visible' });
+    await admin.locator('#dashboard-tab-donors').click();
     await admin.screenshot({ path: path.join(out, 'admin-subscribers.png'), fullPage: true });
     await noOverflow(admin, 'admin desktop');
     await admin.locator('#donors-search').fill('paid.supporter');
@@ -66,7 +68,10 @@ async function main() {
     await admin.getByText('No subscribers match this view', { exact: true }).waitFor();
     await admin.locator('#donors-list').getByRole('button', { name: 'Reset filters' }).click();
     assert.equal(await admin.locator('#donors-review-filter').inputValue(), 'all');
+    await admin.locator('#subscriber-filter-options > summary').click();
     await admin.locator('#donors-sort').selectOption('attention-desc');
+    assert.match(await admin.locator('#subscriber-filter-count').innerText(), /custom sort/);
+    await admin.locator('#subscriber-filter-options > summary').click();
     assert.equal(await admin.locator('#donors-list .donor-card-review').count(), 3);
     await admin.locator('#donors-clear-filters').click();
     await admin.getByRole('button', { name: /Manage .*Paid access/ }).click();

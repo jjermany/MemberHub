@@ -28,7 +28,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=ui-components-20260728" />
     <link rel="stylesheet" href="/admin.css?v=ios-donor-modal-20260729" />
-    <link rel="stylesheet" href="/ui.css?v=subscriber-navigation-20261019" />
+    <link rel="stylesheet" href="/ui.css?v=overview-20261031" />
   </head>
   <body>
     <a href="#dashboard" class="skip-link">Skip to dashboard</a>
@@ -211,6 +211,10 @@
           <a class="workspace-brand sidebar-brand" href="/"><span class="hub-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg></span><span data-brand-template="{brand}">Member Hub</span></a>
           <span class="sidebar-caption">Workspace</span>
           <div class="admin-nav-tabs" role="tablist" aria-label="Dashboard sections" aria-orientation="vertical">
+          <button type="button" class="dashboard-legend-button" role="tab" id="dashboard-tab-overview" data-dashboard-target="overview" aria-controls="dashboard-view-overview" aria-selected="true" tabindex="0">
+            <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            Overview
+          </button>
           <button
             type="button"
             class="dashboard-legend-button"
@@ -218,8 +222,8 @@
             id="dashboard-tab-donors"
             data-dashboard-target="donors"
             aria-controls="dashboard-view-donors"
-            aria-selected="true"
-            tabindex="0"
+            aria-selected="false"
+            tabindex="-1"
           ><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/></svg>
             Subscribers
           </button>
@@ -287,6 +291,51 @@
           <div class="sidebar-bottom"><span class="sidebar-caption">Member experience</span><a href="/dashboard" class="sidebar-portal-link">Open member portal <span aria-hidden="true">↗</span></a><div class="sidebar-footnote">Membership, made simple.</div></div>
         </nav>
         <div id="workspace-load-error" class="workspace-load-error" hidden role="alert"><div><strong>Dashboard data could not be refreshed</strong><p id="workspace-load-error-message"></p></div><button type="button" id="workspace-retry" class="secondary">Try again</button></div>
+        <div class="dashboard-views">
+          <section class="dashboard-view" id="dashboard-view-overview" role="tabpanel" aria-labelledby="dashboard-tab-overview" data-dashboard-view="overview">
+            <div class="overview-heading">
+              <div><h2>Overview</h2><p class="muted-text">Start with what needs your attention.</p></div>
+              <div class="overview-actions"><button type="button" class="secondary" data-overview-action="subscribers">View subscribers</button><button type="button" class="secondary" id="overview-refresh">Refresh overview</button></div>
+            </div>
+                <div class="admin-metric-grid" id="subscriber-metrics" aria-label="Subscriber snapshot">
+                  <article class="admin-metric-card">
+                    <span class="admin-metric-label">Active access</span>
+                    <strong id="metric-active-subscribers">0</strong>
+                    <span id="metric-active-note">No active supporters yet</span>
+                  </article>
+                  <article class="admin-metric-card accent-blue">
+                    <span class="admin-metric-label">Plex shared</span>
+                    <strong id="metric-plex-shared">0</strong>
+                    <span id="metric-plex-note">Waiting on invites</span>
+                  </article>
+                  <article class="admin-metric-card accent-gold">
+                    <span class="admin-metric-label">Needs attention</span>
+                    <strong id="metric-needs-attention">0</strong>
+                    <span id="metric-attention-note">Everything calm</span>
+                  </article>
+                  <article class="admin-metric-card accent-rose">
+                    <span class="admin-metric-label">Support inbox</span>
+                    <strong id="metric-open-support">0</strong>
+                    <span id="metric-support-note">No open requests</span>
+                  </article>
+                </div>
+
+
+            <div class="overview-queues">
+              <section class="panel overview-queue" aria-labelledby="overview-attention-title">
+                <div class="overview-queue-heading"><h3 id="overview-attention-title">Needs attention <span id="overview-attention-count" class="overview-count">0</span></h3><p class="muted-text">Billing, access, and unfinished setup. Highest priority first.</p></div>
+                <ul id="overview-attention-list" class="overview-list"></ul>
+                <p id="overview-attention-empty" class="muted-text">No accounts need review.</p>
+                <button type="button" class="secondary" data-overview-action="attention">View all needing review</button>
+              </section>
+              <section class="panel overview-queue" aria-labelledby="overview-support-title">
+                <div class="overview-queue-heading"><h3 id="overview-support-title">Open support <span id="overview-support-count" class="overview-count">0</span></h3><p class="muted-text">Unresolved conversations, oldest update first.</p></div>
+                <p id="overview-support-error" role="status" hidden></p>
+                <ul id="overview-support-list" class="overview-list"></ul>
+                <p id="overview-support-empty" class="muted-text">No open support requests.</p>
+                <button type="button" class="secondary" data-overview-action="support">Open support inbox</button>
+              </section>
+            </div>
         <section class="panel system-health-panel" id="admin-setup-checklist">
           <div class="setup-checklist-header">
             <div>
@@ -377,7 +426,8 @@
             </article>
           </div>
         </section>
-        <div class="dashboard-views">
+          </section>
+
           <div
             class="dashboard-view"
             id="dashboard-view-account"
@@ -657,13 +707,14 @@
             role="tabpanel"
             aria-labelledby="dashboard-tab-donors"
             data-dashboard-view="donors"
+            hidden
           >
             <div class="grid">
               <section class="panel">
                 <div class="donors-panel-header">
                   <div>
                     <h2 style="margin:0 0 4px;">Subscribers</h2>
-                    <p class="muted-text" style="margin:0;">Your community at a glance. Search, review access, and keep everyone connected.</p>
+                    <p class="muted-text" style="margin:0;">Find a subscriber or choose a review focus below.</p>
                   </div>
                   <div class="donors-controls">
                     <button
@@ -685,29 +736,6 @@
                 </div>
                 <p id="plex-status-note" class="muted-text" hidden></p>
 
-                <div class="admin-metric-grid" id="subscriber-metrics" aria-label="Subscriber snapshot">
-                  <article class="admin-metric-card">
-                    <span class="admin-metric-label">Active access</span>
-                    <strong id="metric-active-subscribers">0</strong>
-                    <span id="metric-active-note">No active supporters yet</span>
-                  </article>
-                  <article class="admin-metric-card accent-blue">
-                    <span class="admin-metric-label">Plex shared</span>
-                    <strong id="metric-plex-shared">0</strong>
-                    <span id="metric-plex-note">Waiting on invites</span>
-                  </article>
-                  <article class="admin-metric-card accent-gold">
-                    <span class="admin-metric-label">Needs attention</span>
-                    <strong id="metric-needs-attention">0</strong>
-                    <span id="metric-attention-note">Everything calm</span>
-                  </article>
-                  <article class="admin-metric-card accent-rose">
-                    <span class="admin-metric-label">Support inbox</span>
-                    <strong id="metric-open-support">0</strong>
-                    <span id="metric-support-note">No open requests</span>
-                  </article>
-                </div>
-
                 <div class="subscriber-list-toolbar" aria-label="Subscriber list controls">
                   <label class="subscriber-search-field">
                     <span>Search users</span>
@@ -718,65 +746,73 @@
                       class="donors-search-input"
                     />
                   </label>
-                  <label>
-                    <span>Access status</span>
-                    <select id="donors-status-filter">
-                      <option value="all">All statuses</option>
-                      <option value="active">Active</option>
-                      <option value="trial">Trial</option>
-                      <option value="pending">Pending</option>
-                      <option value="suspended">Suspended</option>
-                      <option value="cancelled">Cancelled</option>
-                      <option value="trial_expired">Trial expired</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>Access type</span>
-                    <select id="donors-access-filter">
-                      <option value="all">All access types</option>
-                      <option value="paid">Paid supporter</option>
-                      <option value="courtesy">Courtesy</option>
-                      <option value="import">Plex import</option>
-                      <option value="trial">Trial</option>
-                      <option value="none">No current access</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>Sort by</span>
-                    <select id="donors-sort">
-                      <option value="updated-desc">Recently updated</option>
-                      <option value="attention-desc">Needs review first</option>
-                      <option value="created-desc">Newest added</option>
-                      <option value="created-asc">Oldest added</option>
-                      <option value="name-asc">Name A–Z</option>
-                      <option value="name-desc">Name Z–A</option>
-                      <option value="access-asc">Access status</option>
-                      <option value="type-asc">Access type</option>
-                    </select>
-                  </label>
+                  <details class="subscriber-filter-options" id="subscriber-filter-options">
+                    <summary>Filters &amp; sort <span id="subscriber-filter-count"></span></summary>
+                    <div class="subscriber-filter-fields">
+                      <label>
+                        <span>Access status</span>
+                        <select id="donors-status-filter">
+                          <option value="all">All statuses</option>
+                          <option value="active">Active</option>
+                          <option value="trial">Trial</option>
+                          <option value="pending">Pending</option>
+                          <option value="suspended">Suspended</option>
+                          <option value="cancelled">Cancelled</option>
+                          <option value="trial_expired">Trial expired</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>Access type</span>
+                        <select id="donors-access-filter">
+                          <option value="all">All access types</option>
+                          <option value="paid">Paid supporter</option>
+                          <option value="courtesy">Courtesy</option>
+                          <option value="import">Plex import</option>
+                          <option value="trial">Trial</option>
+                          <option value="none">No current access</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>Sort by</span>
+                        <select id="donors-sort">
+                          <option value="updated-desc">Recently updated</option>
+                          <option value="attention-desc">Needs review first</option>
+                          <option value="created-desc">Newest added</option>
+                          <option value="created-asc">Oldest added</option>
+                          <option value="name-asc">Name A–Z</option>
+                          <option value="name-desc">Name Z–A</option>
+                          <option value="access-asc">Access status</option>
+                          <option value="type-asc">Access type</option>
+                        </select>
+                      </label>
+                    </div>
+                  </details>
                 </div>
 
                 <div class="subscriber-review-bar"><label for="donors-review-filter">Review focus</label><select id="donors-review-filter"><option value="all">All subscribers</option><option value="attention">Needs review</option><option value="billing">Billing issues</option><option value="plex">Plex invites needed</option><option value="setup">Setup incomplete</option><option value="expiring">Trials ending soon</option><option value="access">Access needs review</option></select><button type="button" class="secondary" id="donors-clear-filters">Reset filters</button><span id="subscriber-review-summary" role="status" aria-live="polite"></span></div>
                 <!-- Paginated subscriber list and management dialog -->
                 <div class="donors-layout">
                   <div class="subscriber-list-shell">
-                    <div class="subscriber-pagination subscriber-pagination-top" aria-label="Subscriber navigation">
-                      <label class="subscriber-page-size">Rows per page
-                        <select id="subscriber-page-size"><option value="15">15</option><option value="30">30</option><option value="50">50</option></select>
-                      </label>
-                      <form id="subscriber-page-form" class="subscriber-page-jump">
-                        <label for="subscriber-page-input">Page</label>
-                        <input id="subscriber-page-input" type="number" min="1" max="1" value="1" step="1" required />
-                        <span id="subscriber-page-total">of 1</span>
-                        <button type="submit" class="secondary">Go</button>
-                      </form>
-                      <div class="subscriber-pagination-actions">
-                        <button type="button" class="secondary" data-subscriber-page="first" aria-label="First subscriber page">First</button>
-                        <button type="button" class="secondary" data-subscriber-page="previous" aria-label="Previous subscriber page">Previous</button>
-                        <button type="button" class="secondary" data-subscriber-page="next" aria-label="Next subscriber page">Next</button>
-                        <button type="button" class="secondary" data-subscriber-page="last" aria-label="Last subscriber page">Last</button>
+                    <details class="subscriber-page-options">
+                      <summary>Page size &amp; jump to page</summary>
+                      <div class="subscriber-pagination subscriber-pagination-top" aria-label="Subscriber navigation">
+                        <label class="subscriber-page-size">Rows per page
+                          <select id="subscriber-page-size"><option value="15">15</option><option value="30">30</option><option value="50">50</option></select>
+                        </label>
+                        <form id="subscriber-page-form" class="subscriber-page-jump">
+                          <label for="subscriber-page-input">Page</label>
+                          <input id="subscriber-page-input" type="number" min="1" max="1" value="1" step="1" required />
+                          <span id="subscriber-page-total">of 1</span>
+                          <button type="submit" class="secondary">Go</button>
+                        </form>
+                        <div class="subscriber-pagination-actions">
+                          <button type="button" class="secondary" data-subscriber-page="first" aria-label="First subscriber page">First</button>
+                          <button type="button" class="secondary" data-subscriber-page="previous" aria-label="Previous subscriber page">Previous</button>
+                          <button type="button" class="secondary" data-subscriber-page="next" aria-label="Next subscriber page">Next</button>
+                          <button type="button" class="secondary" data-subscriber-page="last" aria-label="Last subscriber page">Last</button>
+                        </div>
                       </div>
-                    </div>
+                    </details>
                     <div class="subscriber-list-header" aria-hidden="true">
                       <span>Subscriber</span>
                       <span>Access</span>
@@ -1614,6 +1650,6 @@
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
     <script src="/ui-state.js?v=subscriber-navigation-20261019"></script>
-    <script src="/admin.js?v=subscriber-navigation-20261019"></script>
+    <script src="/admin.js?v=overview-20261031"></script>
   </body>
 </html>

@@ -110,3 +110,25 @@ The browser check only accepts loopback HTTP origins. It uses the seeded account
 ## Limits
 
 Live PayPal checkout, Plex authorization, and SMTP delivery were not exercised against external services; their existing automated tests pass. Safari/iOS hardware was not available. Two-factor verification and later onboarding steps retain their existing behavior and shared styling, with automated regression coverage rather than a live external-service walkthrough. The changes are local and have not been deployed.
+
+## Layout focus pass — October 31, 2026
+
+The admin landing page gave similar visual weight to service health, statistics, filters, pagination, and subscriber actions. Compact metrics now form one summary strip. Search and review focus stay visible; secondary filters/sorting and advanced pagination use native keyboard-accessible disclosures. Active filter counts and custom sorting remain visible on the collapsed summary. Existing previous/next controls remain available below the list.
+
+Member home cards and shortcuts use less vertical space. Resumed onboarding has a stronger current-step border and exposes that step through `aria-current`. The invite setup flow has a narrower reading width, smaller heading, and horizontal labeled progress on mobile to bring the form closer to the top.
+
+Validation: UI smoke, usability checks, and 137-subscriber pagination checks passed in an isolated local instance, including 320px/390px layouts, both themes, error states, selected text contrast, and keyboard behavior. External payment, Plex, and email services were not exercised. Changes are local, not deployed.
+
+The dedicated admin Overview is now implemented (see below). For returning members, a future option is moving subscription identifiers and password management entirely into Account so Home can center on access and watching.
+
+
+## Dedicated admin Overview — October 31, 2026
+
+Overview is the default landing page; existing `#view-donors` links still open Subscribers directly. The metric strip and system health now live on Overview. Subscribers retains its search, filters, actions, and detail workspace.
+
+- Needs attention shows up to five accounts ranked using the existing billing/access/setup review rules. Each row opens that subscriber; View all needing review opens the filtered directory.
+- Open support shows up to five unresolved threads, oldest update first. Each row opens the matching conversation. Both queues display total counts and explicit empty states.
+- Refresh overview reloads dashboard data without triggering the directory's Plex sync action. Refresh errors retain the displayed queues and show the existing retry banner.
+- Leaving Subscribers closes its detail pane, preventing a later viewport resize from reopening it over another section.
+
+Validation: `ui-overview.js`, `ui-smoke.js`, and `ui-usability.js` passed against the isolated test instance. Overview coverage includes queue limits/ranking, resolved-thread exclusion, correct drill-through, retained data/retry, empty states, direct links, and 320px/390px layouts in addition to desktop and dark-theme previews. Synthetic records were supplied through browser request mocks. Screenshots are under `artifacts/ui-overview/`. Run `node scripts/manual/ui-overview.js` using the same environment variables as the other browser checks.

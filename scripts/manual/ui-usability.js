@@ -55,6 +55,8 @@ async function main() {
     await admin.locator('#password').fill(process.env.MEMBER_HUB_TEST_ADMIN_PASSWORD);
     await admin.locator('#login-submit').click();
     await admin.locator('#dashboard').waitFor({ state: 'visible' });
+    await admin.locator('#dashboard-view-overview').waitFor({ state: 'visible' });
+    await admin.locator('#dashboard-tab-donors').click();
     const before = await admin.locator('#donors-list .donor-card').count();
     await admin.route('**/api/admin/dashboard*', route => route.fulfill({ status: 503, json: { error: 'Temporary test outage' } }));
     await admin.locator('#refresh-button').click();

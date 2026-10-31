@@ -2085,6 +2085,8 @@ const state = {
         const allowed = new Set(['complete', 'current', 'upcoming']);
         const normalized = allowed.has(state) ? state : 'upcoming';
         stepEl.dataset.state = normalized;
+        if (normalized === 'current') stepEl.setAttribute('aria-current', 'step');
+        else stepEl.removeAttribute('aria-current');
         const numberEl = stepEl.querySelector('.step-number');
         if (numberEl && numberEl.dataset && numberEl.dataset.stepNumber) {
           if (normalized === 'complete') {

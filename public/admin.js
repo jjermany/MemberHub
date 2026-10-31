@@ -425,8 +425,9 @@
       );
       const DASHBOARD_VIEW_STORAGE_KEY = 'plexDonateDashboardView';
       const DASHBOARD_VIEW_HASH_PREFIX = 'view-';
-      const DASHBOARD_VIEW_DEFAULT = 'donors';
+      const DASHBOARD_VIEW_DEFAULT = 'overview';
       const DASHBOARD_VIEW_ORDER = [
+        'overview',
         'donors',
         'integration',
         'notifications',
@@ -554,6 +555,9 @@
           return;
         }
 
+        if (activeDashboardView === 'donors' && normalized !== 'donors') {
+          closeDonorDetailModal();
+        }
         activeDashboardView = normalized;
         applyActiveDashboardView();
 
@@ -3796,7 +3800,80 @@
         });
       }
 
+      function openOverviewDestination(target) {
+        if (target === 'support') {
+          supportQuery = '';
+          if (supportSearch) supportSearch.value = '';
+          setActiveDashboardView('support');
+          renderSupportPanel();
+        } else {
+          resetSubscriberFilters();
+          if (target === 'attention') {
+            currentReviewFilter = 'attention';
+            currentSort = 'attention-desc';
+            donorsReviewFilter.value = currentReviewFilter;
+            donorsSort.value = currentSort;
+            renderDonorsList();
+          }
+          setActiveDashboardView('donors');
+        }
+        document.getElementById(`dashboard-tab-${target === 'support' ? 'support' : 'donors'}`).focus();
+      }
+
+      function renderOverview() {
+        const attentionList = document.getElementById('overview-attention-list');
+        if (!attentionList) return;
+        const attention = (state.donors || []).map(donor => ({ donor, notes: getReviewNotes(donor) }))
+          .filter(item => item.notes.length)
+          .sort((a, b) => Math.max(...b.notes.map(note => note.rank)) - Math.max(...a.notes.map(note => note.rank)));
+        const threads = (state.support.threads || []).filter(thread => thread && thread.request && !thread.request.resolved)
+          .sort((a, b) => (Date.parse(a.request.updatedAt || a.request.createdAt) || 0) - (Date.parse(b.request.updatedAt || b.request.createdAt) || 0));
+        const appendItem = (list, title, description, onClick) => {
+          const li = document.createElement('li');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'overview-item';
+          const name = document.createElement('strong');
+          name.textContent = title;
+          const detail = document.createElement('span');
+          detail.textContent = description;
+          button.append(name, detail);
+          button.addEventListener('click', onClick);
+          li.append(button);
+          list.append(li);
+        };
+        attentionList.replaceChildren();
+        document.getElementById('overview-attention-count').textContent = attention.length;
+        document.getElementById('overview-attention-empty').hidden = attention.length > 0;
+        attention.slice(0, 5).forEach(({ donor, notes }) => appendItem(
+          attentionList, donor.name || donor.email || `Subscriber #${donor.id}`,
+          notes.map(note => note.label).join(' · '), () => {
+            openOverviewDestination('attention');
+            const index = getFilteredDonors().findIndex(item => String(item.id) === String(donor.id));
+            currentDonorPage = Math.floor(Math.max(0, index) / donorsPerPage) + 1;
+            renderDonorsList();
+            selectDonor(donor.id);
+          }
+        ));
+        const supportList = document.getElementById('overview-support-list');
+        supportList.replaceChildren();
+        document.getElementById('overview-support-count').textContent = state.support.error ? '—' : threads.length;
+        document.getElementById('overview-support-empty').hidden = threads.length > 0 || Boolean(state.support.error) || !state.support.loaded;
+        const error = document.getElementById('overview-support-error');
+        error.hidden = !state.support.error;
+        error.textContent = state.support.error ? 'Support could not be refreshed. Previously loaded conversations may be shown. Open the inbox to retry.' : '';
+        threads.slice(0, 5).forEach(thread => appendItem(
+          supportList, thread.request.subject || `Request #${thread.request.id}`,
+          `${thread.request.donorDisplayName || thread.request.donorName || thread.request.donorEmail || 'Subscriber'} · ${formatDateTime(thread.request.updatedAt || thread.request.createdAt)}`,
+          () => {
+            state.support.activeThreadId = thread.request.id;
+            openOverviewDestination('support');
+          }
+        ));
+      }
+
       function renderAdminMetrics() {
+        renderOverview();
         const donors = Array.isArray(state.donors) ? state.donors : [];
         const openSupportCount = Array.isArray(state.support && state.support.threads)
           ? state.support.threads.filter(
@@ -3853,6 +3930,15 @@
       }
 
       function renderDonorsList() {
+        const filterCount = document.getElementById('subscriber-filter-count');
+        if (filterCount) {
+          const count = [donorsStatusFilter, donorsAccessFilter].filter(
+            input => input && input.value !== 'all'
+          ).length;
+          const customSort = document.getElementById('donors-sort').value !== 'updated-desc';
+          const labels = [count ? `${count} active` : '', customSort ? 'custom sort' : ''].filter(Boolean);
+          filterCount.textContent = labels.length ? `(${labels.join(', ')})` : '';
+        }
         if (!donorsList) return;
 
         const filteredDonors = getFilteredDonors();
@@ -6080,6 +6166,16 @@
       });
 
       refreshButton.addEventListener('click', handleManualRefresh);
+      document.querySelectorAll('[data-overview-action]').forEach(button => {
+        button.addEventListener('click', () => openOverviewDestination(button.dataset.overviewAction));
+      });
+      document.getElementById('overview-refresh').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = 'Refreshing…';
+        try { await loadDashboardData(); }
+        finally { button.disabled = false; button.textContent = 'Refresh overview'; }
+      });
 
       if (prospectShareOpen) {
         prospectShareOpen.addEventListener('click', (event) => {

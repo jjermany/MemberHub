@@ -30,7 +30,12 @@ async function main() {
     await page.locator('#password').fill(password);
     await page.locator('#login-submit').click();
     await page.locator('#dashboard').waitFor({ state: 'visible' });
+    await page.locator('#dashboard-view-overview').waitFor({ state: 'visible' });
+    await page.locator('#dashboard-tab-donors').click();
+    await page.locator('#subscriber-filter-options > summary').click();
     await page.locator('#donors-sort').selectOption('name-asc');
+    await page.locator('#subscriber-filter-options > summary').click();
+    await page.locator('.subscriber-page-options > summary').click();
     const cards = page.locator('#donors-list .donor-card');
     assert.equal(await cards.count(), 15);
     assert.equal(await page.locator('#subscriber-page-number').innerText(), 'Page 1 of 10');
