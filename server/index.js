@@ -13,6 +13,7 @@ const customerRouter = require('./routes/customer');
 const logger = require('./utils/logger');
 const { refreshDonorSubscription } = require('./utils/donor-subscriptions');
 const emailService = require('./services/email');
+const siloReady = require('./services/silo-ready');
 const SqliteSessionStore = require('./session-store');
 const { initializeAdminCredentials } = require('./state/admin-credentials');
 const { clearSessionToken } = require('./utils/session-tokens');
@@ -36,6 +37,7 @@ const SESSION_TTL_MS = config.sessionTtlMs;
 const ACCESS_REVOCATION_CHECK_INTERVAL_MS = 1000 * 60 * 5;
 const SUBSCRIPTION_REFRESH_INTERVAL_MS = 1000 * 60 * 5;
 const TRIAL_REMINDER_CHECK_INTERVAL_MS = 1000 * 60 * 30;
+const SILO_READY_CHECK_INTERVAL_MS = 1000 * 60 * 10;
 
 function isRequestSecure(req) {
   if (!config.sessionCookieSecure) {
@@ -311,6 +313,7 @@ let server = null;
 let accessExpirationInterval = null;
 let subscriptionRefreshInterval = null;
 let trialReminderInterval = null;
+let siloReadyInterval = null;
 
 function getSubscriptionRefreshKey(donor) {
   if (!donor) {
@@ -592,6 +595,18 @@ function scheduleTrialReminderJob() {
   trialReminderInterval = setInterval(run, TRIAL_REMINDER_CHECK_INTERVAL_MS);
 }
 
+// Emails members their Silo sign-in details once they create their account.
+function scheduleSiloReadyJob() {
+  const run = () => {
+    siloReady.processSiloReadyEmails().catch((err) => {
+      logger.error('Unhandled error while sending Silo ready emails', err);
+    });
+  };
+
+  run();
+  siloReadyInterval = setInterval(run, SILO_READY_CHECK_INTERVAL_MS);
+}
+
 /**
  * Graceful shutdown handler
  * Cleans up resources and closes connections properly
@@ -620,6 +635,11 @@ async function gracefulShutdown(signal) {
   if (trialReminderInterval) {
     clearInterval(trialReminderInterval);
     logger.info('Trial reminder job stopped');
+  }
+
+  if (siloReadyInterval) {
+    clearInterval(siloReadyInterval);
+    logger.info('Silo ready email job stopped');
   }
 
   // Wait for ongoing operations to complete (with timeout)
@@ -670,6 +690,7 @@ if (config.env !== 'test') {
   scheduleAccessExpirationJob();
   scheduleSubscriptionRefreshJob();
   scheduleTrialReminderJob();
+  scheduleSiloReadyJob();
 
   server = app.listen(config.port, () => {
     logger.info(`${getBranding().brandName} server listening on port ${config.port}`);

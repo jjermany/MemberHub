@@ -676,7 +676,13 @@ function buildDashboardResponse({
     announcement: sanitizeAnnouncement(announcementSettings),
     mediaServer,
     libraries: donor && donor.id ? memberInvites.getLibrarySummarySync(donor) : null,
-    siloWelcome: onSilo ? buildSiloWelcome({ serverUrl: mediaServer.appUrl }) : null,
+    siloWelcome: onSilo
+      ? buildSiloWelcome({
+          serverUrl: mediaServer.appUrl,
+          // Silo makes the invited address the username.
+          username: (invite && invite.recipientEmail) || (donor && donor.email) || '',
+        })
+      : null,
     integrations: {
       // Silo's apps have requests built in, so Overseerr is not offered.
       overseerr: {

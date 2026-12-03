@@ -29,11 +29,26 @@ test('the Silo welcome names both features and links the official mobile apps', 
   assert.equal(welcome.tv[0].url, 'https://apps.apple.com/us/app/silo-media-player/id6784878771');
   assert.match(welcome.tv[2].text, /^Roku: search “Silo Media Player” in the Roku Channel Store\.$/);
   assert.equal(welcome.tv[2].url, 'https://channelstore.roku.com/details/3870f32c3519de21064dfb40bd9c5e4d:290595e8fc2f8a2e115eb24059e53eee/silo-media-player');
-  assert.match(welcome.signIn, /https:\/\/silo\.example\.com/);
 });
 
-test('without a server address the sign-in step does not invent one', () => {
+test('the sign-in step lists the server, the member’s username, and how passwords work', () => {
+  const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com/', username: 'jo@example.com' });
+  assert.match(welcome.signIn.intro, /Open the app/);
+  assert.deepEqual(welcome.signIn.details, [
+    { label: 'Server', value: 'https://silo.example.com' },
+    { label: 'Username', value: 'jo@example.com (your email)' },
+    { label: 'Password', value: 'the one you choose when you create your account' },
+  ]);
+  assert.match(welcome.signIn.help, /Forgot password/);
+});
+
+test('once the account exists the password line is in the past tense', () => {
+  const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com', username: 'jo@example.com', accountCreated: true });
+  assert.equal(welcome.signIn.details[2].value, 'the one you chose when you created your account');
+});
+
+test('without a server address or username the sign-in step does not invent them', () => {
   const welcome = buildSiloWelcome({ serverUrl: '' });
-  assert.match(welcome.signIn, /server address/);
-  assert.doesNotMatch(welcome.signIn, /https?:/);
+  assert.equal(welcome.signIn.details[0].value, 'the address we gave you');
+  assert.equal(welcome.signIn.details[1].value, 'your email address');
 });

@@ -51,8 +51,14 @@ const SILO_TV_APPS = [
   },
 ];
 
-function buildSiloWelcome({ serverUrl = '' } = {}) {
+/**
+ * `username` is the address the Silo invitation was bound to: Silo makes it
+ * the account's username, and the member chooses only a password.
+ * `accountCreated` switches the password line to the past tense.
+ */
+function buildSiloWelcome({ serverUrl = '', username = '', accountCreated = false } = {}) {
   const address = String(serverUrl || '').trim().replace(/\/+$/, '');
+  const login = String(username || '').trim();
   return {
     title: 'Welcome to Silo',
     intro: 'Silo is our new media server, with apps that have requests and Watch Party built right in.',
@@ -71,9 +77,20 @@ function buildSiloWelcome({ serverUrl = '' } = {}) {
       ...tv,
       text: `${tv.device}: search “${tv.search}” in the ${tv.store}.`,
     })),
-    signIn: address
-      ? `Open the app, enter ${address}, and sign in with your Silo username or email and password.`
-      : 'Open the app, enter the server address we gave you, and sign in with your Silo username or email and password.',
+    signIn: {
+      intro: 'Open the app, enter the server address, and sign in:',
+      details: [
+        { label: 'Server', value: address || 'the address we gave you' },
+        { label: 'Username', value: login ? `${login} (your email)` : 'your email address' },
+        {
+          label: 'Password',
+          value: accountCreated
+            ? 'the one you chose when you created your account'
+            : 'the one you choose when you create your account',
+        },
+      ],
+      help: 'Forgot your password? Use “Forgot password” on the sign-in screen, or contact us and we’ll help.',
+    },
     serverUrl: address,
   };
 }

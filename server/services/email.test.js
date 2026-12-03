@@ -554,9 +554,48 @@ test('sendInviteEmail sends the Silo welcome with app links when Silo is active'
     assert.match(body, /channelstore\.roku\.com\/details\/3870f32c3519de21064dfb40bd9c5e4d/);
     assert.match(plain, /Fire TV: search “Silo Media Player” in the Amazon Appstore/);
     assert.match(body, /amazon\.com\/Silo-Media-Player\/dp\/B0HSQRZ55N/);
-    assert.match(body, /enter https:\/\/silo\.example\.com,/);
+    const signIn = body.replace(/<[^>]+>/g, '');
+    assert.match(signIn, /Server:\s*https:\/\/silo\.example\.com/);
+    assert.match(signIn, /Username:\s*user@example\.com \(your email\)/);
+    assert.match(signIn, /Password:\s*the one you choose when you create your account/);
+    assert.match(signIn, /Forgot password/);
     assert.match(body, /hub\.example\.com\/dashboard/);
   }
   assert.doesNotMatch(message.text, /Plex/);
+  assert.doesNotMatch(message.html, /\[object Object\]/);
+});
+
+test('sendSiloReadyEmail tells the member their account is ready and how to sign in', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async (payload) => {
+      messages.push(payload);
+    },
+  });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo', appUrl: 'https://silo.example.com/' });
+  const originalGetAppSettings = settingsState.getAppSettings;
+  settingsState.getAppSettings = () => ({ publicBaseUrl: 'https://hub.example.com' });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    settingsState.getMediaServerInfo = originalInfo;
+    settingsState.getAppSettings = originalGetAppSettings;
+  });
+
+  await emailService.sendSiloReadyEmail({ to: 'jo@example.com', name: 'Jo', username: 'jo@example.com' }, SMTP_SETTINGS);
+
+  const message = messages[0];
+  assert.equal(message.to, 'jo@example.com');
+  assert.equal(message.subject, 'You’re all set on Silo');
+  for (const body of [message.html, message.text]) {
+    const plain = body.replace(/<[^>]+>/g, '');
+    assert.match(plain, /Your Silo account is ready/);
+    assert.match(plain, /Server:\s*https:\/\/silo\.example\.com/);
+    assert.match(plain, /Username:\s*jo@example\.com \(your email\)/);
+    assert.match(plain, /Password:\s*the one you chose when you created your account/);
+    assert.match(body, /apps\.apple\.com\/us\/app\/silo-media-player/);
+    assert.match(plain, /Roku: search “Silo Media Player”/);
+  }
   assert.doesNotMatch(message.html, /\[object Object\]/);
 });
