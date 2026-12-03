@@ -27,7 +27,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=accent-20261203" />
     <link rel="stylesheet" href="/dashboard.css?v=ui-components-20260728" />
-    <link rel="stylesheet" href="/ui.css?v=accent-20261203" />
+    <link rel="stylesheet" href="/ui.css?v=libraries-20261203" />
   </head>
   <body>
     <a href="#app" class="skip-link">Skip to dashboard</a>
@@ -502,6 +502,18 @@
                   Re-link Plex with your non-relay Plex account email in the Setup & billing tab.
                 </details>
               </article>
+              <article id="libraries-card" class="surface hidden" hidden>
+                <h2 id="libraries-card-title" class="section-title">Your libraries</h2>
+                <p id="libraries-card-note" class="muted">
+                  Pick what shows up on your home screen.
+                </p>
+                <div id="libraries-card-grid" class="member-library-grid" aria-labelledby="libraries-card-title"></div>
+                <div id="libraries-card-actions" class="member-library-actions hidden" hidden>
+                  <button id="libraries-card-save" class="button-primary" type="button" disabled>Save libraries</button>
+                  <p id="libraries-card-hint" class="muted small member-library-hint hidden">Choose at least one library.</p>
+                </div>
+                <p id="libraries-card-status" class="status-text" role="status" aria-live="polite"></p>
+              </article>
               <article id="password-panel" class="surface">
                 <h2 class="section-title">Password &amp; security</h2>
                 <p id="password-guidance" class="muted small password-guidance">
@@ -777,9 +789,28 @@
                       ></p>
                     </div>
                   </div>
-                  <div id="step-subscription" class="step" data-state="upcoming">
+                  <div id="step-libraries" class="step hidden" data-state="upcoming" tabindex="-1" hidden>
                     <div class="step-header">
                       <span class="step-number" data-step-number="4">4</span>
+                      <div>
+                        <h3 id="step-libraries-title" class="step-title">Choose your libraries</h3>
+                        <p id="step-libraries-note" class="muted small">
+                          Pick what shows up on your home screen. You can change this anytime from your member portal.
+                        </p>
+                      </div>
+                    </div>
+                    <div id="step-libraries-body" class="member-library-picker hidden" hidden>
+                      <div id="step-libraries-grid" class="member-library-grid" role="group" aria-labelledby="step-libraries-title"></div>
+                      <div class="member-library-actions">
+                        <button id="step-libraries-save" class="button-primary" type="button" disabled>Continue</button>
+                        <p id="step-libraries-hint" class="muted small member-library-hint hidden">Choose at least one library.</p>
+                      </div>
+                    </div>
+                    <p id="step-libraries-status" class="status-text small" role="status" aria-live="polite"></p>
+                  </div>
+                  <div id="step-subscription" class="step" data-state="upcoming">
+                    <div class="step-header">
+                      <span class="step-number" data-step-number="5">5</span>
                       <div>
                         <h3 id="step-subscription-title" class="step-title">Activate access</h3>
                         <p id="step-subscription-note" class="muted small">
@@ -790,7 +821,7 @@
                   </div>
                   <div id="step-complete" class="step" data-state="upcoming">
                     <div class="step-header">
-                      <span class="step-number" data-step-number="5">5</span>
+                      <span class="step-number" data-step-number="6">6</span>
                       <div>
                         <h3 class="step-title">Setup complete</h3>
                         <p id="step-complete-note" class="muted small">
@@ -990,8 +1021,9 @@
       </div>
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
-    <script src="/ui-state.js?v=usability-20261019"></script>
+    <script src="/ui-state.js?v=libraries-20261203"></script>
     <script src="/media-server.js?v=accent-20261203"></script>
-    <script src="/dashboard.js?v=accent-20261203"></script>
+    <script src="/library-picker.js?v=libraries-20261203"></script>
+    <script src="/dashboard.js?v=libraries-20261203"></script>
   </body>
 </html>

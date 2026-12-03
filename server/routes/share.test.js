@@ -472,11 +472,11 @@ test('share signup page hides Apple relay advisory until needed', () => {
   );
 });
 
-test('share signup page presents one five-step onboarding journey', () => {
+test('share signup page presents one six-step onboarding journey', () => {
   const shareHtmlPath = path.join(__dirname, '..', '..', 'public', 'share.html');
   const html = fs.readFileSync(shareHtmlPath, 'utf8');
   const steps = Array.from(
-    html.matchAll(/data-journey-step="(account|verify|plex|activate|complete)"/g),
+    html.matchAll(/data-journey-step="(account|verify|plex|libraries|activate|complete)"/g),
     (match) => match[1]
   );
 
@@ -484,9 +484,18 @@ test('share signup page presents one five-step onboarding journey', () => {
     'account',
     'verify',
     'plex',
+    'libraries',
     'activate',
     'complete',
   ]);
+  assert.match(html, /data-journey-panel="libraries"/);
+  assert.match(html, /<h2 id="libraries-title">Choose your libraries<\/h2>/);
+  assert.match(html, /id="libraries-grid" class="member-library-grid" role="group"/);
+  assert.match(html, /id="libraries-continue" class="cta-button" type="button" disabled>Continue</);
+  assert.match(html, /Choose at least one library\./);
+  assert.match(html, /id="libraries-status" class="status-text" role="status"/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203/);
+  assert.match(html, /\/api\/share\/\$\{encodeURIComponent\(state\.token\)\}\/libraries/);
   assert.match(
     html,
     /<section class="surface hidden" id="invite-panel" hidden aria-hidden="true">/
@@ -535,6 +544,39 @@ test('share onboarding resolves the next required supporter step', () => {
   );
   assert.equal(
     renderer.resolveJourneyStep({ ...base, normalizedStatus: 'pending' }),
+    'activate'
+  );
+  const choose = { needsChoice: true, canChangeLater: true };
+  assert.equal(
+    renderer.resolveJourneyStep({ ...base, normalizedStatus: 'pending', libraries: choose }),
+    'libraries'
+  );
+  // A paid member whose invite waits for picks, and a courtesy member, both choose first.
+  assert.equal(renderer.resolveJourneyStep({ ...base, libraries: choose }), 'libraries');
+  assert.equal(
+    renderer.resolveJourneyStep({
+      ...base,
+      donor: { id: 1, courtesyAccess: true },
+      normalizedStatus: 'pending',
+      libraries: choose,
+    }),
+    'libraries'
+  );
+  // Earlier prerequisites still come first.
+  assert.equal(
+    renderer.resolveJourneyStep({ ...base, emailVerified: false, libraries: choose }),
+    'verify'
+  );
+  assert.equal(
+    renderer.resolveJourneyStep({ ...base, plexLinked: false, libraries: choose }),
+    'plex'
+  );
+  assert.equal(
+    renderer.resolveJourneyStep({
+      ...base,
+      normalizedStatus: 'pending',
+      libraries: { needsChoice: false, canChangeLater: false },
+    }),
     'activate'
   );
   assert.equal(

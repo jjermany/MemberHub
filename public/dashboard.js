@@ -167,6 +167,40 @@ const state = {
       const stepAccount = document.getElementById('step-account');
       const stepEmail = document.getElementById('step-email');
       const stepSubscription = document.getElementById('step-subscription');
+      const stepLibraries = document.getElementById('step-libraries');
+      const stepLibrariesNote = document.getElementById('step-libraries-note');
+      const stepLibrariesBody = document.getElementById('step-libraries-body');
+      const librariesCard = document.getElementById('libraries-card');
+      const librariesCardNote = document.getElementById('libraries-card-note');
+      const librariesCardActions = document.getElementById('libraries-card-actions');
+      // One picker context per place a member can choose libraries.
+      const libraryPickers = {
+        step: {
+          grid: document.getElementById('step-libraries-grid'),
+          button: document.getElementById('step-libraries-save'),
+          hint: document.getElementById('step-libraries-hint'),
+          status: document.getElementById('step-libraries-status'),
+          small: true,
+          label: 'Continue',
+          view: null,
+          loading: false,
+          saving: false,
+          readOnly: false,
+        },
+        card: {
+          grid: document.getElementById('libraries-card-grid'),
+          button: document.getElementById('libraries-card-save'),
+          hint: document.getElementById('libraries-card-hint'),
+          status: document.getElementById('libraries-card-status'),
+          small: false,
+          label: 'Save libraries',
+          view: null,
+          loading: false,
+          saving: false,
+          readOnly: true,
+        },
+      };
+      let librariesSavedThisSession = false;
       const stepSubscriptionTitle = document.getElementById('step-subscription-title');
       const stepPlex = document.getElementById('step-plex');
       const stepComplete = document.getElementById('step-complete');
@@ -2100,6 +2134,246 @@ const state = {
         }
       }
 
+      /* Library choice: the setup step and the "Your libraries" card. */
+      function getLibraryPicker() {
+        return window.MemberHubLibraryPicker || null;
+      }
+
+      function setLibraryStatus(picker, message, tone) {
+        if (!picker.status) {
+          return;
+        }
+        setStatusText(picker.status, message, tone);
+        if (picker.small) {
+          picker.status.classList.add('small');
+        }
+      }
+
+      function updateLibrarySaveButton(picker) {
+        const helper = getLibraryPicker();
+        const editable = Boolean(picker.view) && !picker.readOnly;
+        const count = editable && helper ? helper.selectedIds(picker.grid).length : 0;
+        if (picker.button) {
+          picker.button.disabled =
+            !editable || count === 0 || picker.saving || picker.loading;
+          picker.button.textContent = picker.saving ? 'Saving…' : picker.label;
+        }
+        if (picker.hint) {
+          setElementVisibility(picker.hint, editable && count === 0);
+        }
+      }
+
+      function renderLibraryTiles(picker, options, { readOnly = false } = {}) {
+        const helper = getLibraryPicker();
+        picker.readOnly = readOnly;
+        const count = helper
+          ? helper.render(picker.grid, options, {
+              readOnly,
+              onChange: () => updateLibrarySaveButton(picker),
+            })
+          : 0;
+        updateLibrarySaveButton(picker);
+        return count;
+      }
+
+      async function requestLibraryView() {
+        const response = await sessionFetch('/api/customer/libraries');
+        const payload = await readJsonResponse(response);
+        updateSessionTokenFromResponse(payload);
+        if (!response.ok) {
+          throw new Error(payload.error || 'Unable to load your libraries. Refresh and try again.');
+        }
+        return payload;
+      }
+
+      function resetLibraryPickers() {
+        Object.values(libraryPickers).forEach((picker) => {
+          picker.view = null;
+          picker.loading = false;
+          picker.saving = false;
+          if (picker.grid) {
+            picker.grid.replaceChildren();
+          }
+          setLibraryStatus(picker, '');
+          updateLibrarySaveButton(picker);
+        });
+        librariesSavedThisSession = false;
+        setElementVisibility(librariesCard, false);
+      }
+
+      async function ensureStepLibrariesLoaded() {
+        const picker = libraryPickers.step;
+        if (picker.view || picker.loading) {
+          return;
+        }
+        picker.loading = true;
+        updateLibrarySaveButton(picker);
+        setLibraryStatus(picker, 'Loading your libraries…', 'info');
+        try {
+          const view = await requestLibraryView();
+          picker.view = view;
+          const count = renderLibraryTiles(picker, view.options);
+          setLibraryStatus(
+            picker,
+            count ? '' : 'No libraries are available yet. Refresh in a moment.',
+            count ? '' : 'info'
+          );
+        } catch (err) {
+          setLibraryStatus(picker, err.message, 'error');
+        } finally {
+          picker.loading = false;
+          updateLibrarySaveButton(picker);
+        }
+      }
+
+      function renderLibrariesCard(view) {
+        const picker = libraryPickers.card;
+        const options = view && Array.isArray(view.options) ? view.options : [];
+        picker.view = view;
+        if (!options.length) {
+          setElementVisibility(librariesCard, false);
+          return;
+        }
+        setElementVisibility(librariesCard, true);
+        const editable = Boolean(view.canChangeLater) || !view.locked;
+        const helper = getLibraryPicker();
+        if (editable) {
+          renderLibraryTiles(picker, options);
+          setElementVisibility(picker.grid, true);
+          setElementVisibility(librariesCardActions, true);
+          if (librariesCardNote) {
+            librariesCardNote.textContent = view.canChangeLater
+              ? 'Pick what shows up on your home screen. You can change this anytime.'
+              : 'Libraries are set when your invite is created. Ask us if you need changes later.';
+          }
+          return;
+        }
+        // Plex after the invite exists: read-only, stored picks only.
+        const count = view.chosen ? renderLibraryTiles(picker, options, { readOnly: true }) : 0;
+        if (!count && picker.grid) {
+          picker.readOnly = true;
+          picker.grid.replaceChildren();
+        }
+        setElementVisibility(picker.grid, count > 0);
+        setElementVisibility(librariesCardActions, false);
+        if (librariesCardNote) {
+          librariesCardNote.textContent = count
+            ? 'Libraries are set when your invite is created. Ask us if you need changes later.'
+            : 'Your libraries were set by the server admin.';
+        }
+        if (!helper) {
+          setElementVisibility(librariesCard, false);
+        }
+      }
+
+      async function loadLibrariesCard() {
+        const picker = libraryPickers.card;
+        if (!librariesCard || picker.loading) {
+          return;
+        }
+        picker.loading = true;
+        try {
+          renderLibrariesCard(await requestLibraryView());
+          setLibraryStatus(picker, '');
+        } catch (err) {
+          setElementVisibility(librariesCard, true);
+          setElementVisibility(librariesCardActions, false);
+          setLibraryStatus(picker, err.message, 'error');
+        } finally {
+          picker.loading = false;
+          updateLibrarySaveButton(picker);
+        }
+      }
+
+      async function saveLibraries(picker) {
+        const helper = getLibraryPicker();
+        if (!helper || picker.saving || picker.readOnly) {
+          return;
+        }
+        const libraryIds = helper.selectedIds(picker.grid);
+        if (!libraryIds.length) {
+          updateLibrarySaveButton(picker);
+          return;
+        }
+        picker.saving = true;
+        helper.setBusy(picker.grid, true);
+        updateLibrarySaveButton(picker);
+        setLibraryStatus(picker, 'Saving your libraries…', 'info');
+        let saved = false;
+        try {
+          const response = await sessionFetch('/api/customer/libraries', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ libraryIds }),
+          });
+          const payload = await readJsonResponse(response);
+          updateSessionTokenFromResponse(payload);
+          if (!response.ok) {
+            throw new Error(payload.error || 'Unable to save your libraries. Try again.');
+          }
+          saved = true;
+          if (picker === libraryPickers.step) {
+            // Keep the checklist (and this confirmation) on screen.
+            librariesSavedThisSession = true;
+          }
+          setLibraryStatus(picker, payload.message || 'Saved.', 'success');
+          if (Array.isArray(payload.options) && picker.view) {
+            picker.view = { ...picker.view, options: payload.options, chosen: true, needsChoice: false };
+          }
+        } catch (err) {
+          setLibraryStatus(picker, err.message, 'error');
+        } finally {
+          picker.saving = false;
+          helper.setBusy(picker.grid, false);
+          updateLibrarySaveButton(picker);
+        }
+        if (saved) {
+          // The save may have created the invite; refresh the journey and
+          // the other picker so both reflect the new picks.
+          if (picker === libraryPickers.step) {
+            await fetchSession({ silent: true });
+            loadLibrariesCard();
+          } else {
+            libraryPickers.step.view = null;
+            if (state.data && state.data.libraries && state.data.libraries.needsChoice) {
+              await fetchSession({ silent: true });
+            }
+          }
+        }
+      }
+
+      function focusLibraryChoice({ notice = '' } = {}) {
+        // The setup step when it is showing, otherwise the Account card.
+        const useStep = Boolean(
+          stepLibraries && !stepLibraries.hidden && onboardingPanel && !onboardingPanel.hidden
+        );
+        const target = useStep ? stepLibraries : librariesCard;
+        setActiveDashboardTab(useStep ? 'plex' : 'settings');
+        if (notice) {
+          setLibraryStatus(useStep ? libraryPickers.step : libraryPickers.card, notice, 'info');
+        }
+        if (!target || target.hidden) {
+          return;
+        }
+        target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+        window.setTimeout(() => {
+          try {
+            const firstTile = target.querySelector('input.member-library-input');
+            (firstTile || target).focus({ preventScroll: true });
+          } catch (err) {
+            // Ignore focus errors.
+          }
+        }, 200);
+      }
+
+      Object.values(libraryPickers).forEach((picker) => {
+        if (picker.button) {
+          picker.button.addEventListener('click', () => {
+            saveLibraries(picker);
+          });
+        }
+      });
+
       function setStepState(stepEl, state) {
         if (!stepEl) {
           return;
@@ -2149,8 +2423,16 @@ const state = {
         const accessExpiresAt = donor ? donor.accessExpiresAt : null;
         const trialCountdown = getTrialCountdownLabel(accessExpiresAt);
         const trialExpiresOn = formatDateTime(accessExpiresAt);
+        const libraries = data && data.libraries ? data.libraries : null;
+        const librariesNeeded = Boolean(libraries && libraries.needsChoice);
+        const librariesComplete = !librariesNeeded;
+        const canChangeLibrariesLater = Boolean(libraries && libraries.canChangeLater);
         const allComplete =
-          accountComplete && emailComplete && plexLinked && accessActive;
+          accountComplete &&
+          emailComplete &&
+          plexLinked &&
+          librariesComplete &&
+          accessActive;
 
         if (stepSubscriptionTitle) {
           stepSubscriptionTitle.textContent = courtesyAccess
@@ -2158,20 +2440,38 @@ const state = {
             : 'Activate access';
         }
 
-        if (allComplete) {
+        if (allComplete && !librariesSavedThisSession) {
           setElementVisibility(onboardingPanel, false);
           return;
         }
 
         setElementVisibility(onboardingPanel, true);
 
+        const showLibrariesStep = librariesNeeded || librariesSavedThisSession;
+        setElementVisibility(stepLibraries, showLibrariesStep);
+        const showPlexStep = !(data && data.mediaServer && data.mediaServer.id === 'silo');
+
         const steps = [
-          { el: stepAccount, complete: accountComplete },
-          { el: stepEmail, complete: emailComplete },
-          { el: stepPlex, complete: plexLinked },
-          { el: stepSubscription, complete: accessActive },
-          { el: stepComplete, complete: allComplete },
+          { el: stepAccount, complete: accountComplete, visible: true },
+          { el: stepEmail, complete: emailComplete, visible: true },
+          { el: stepPlex, complete: plexLinked, visible: showPlexStep },
+          { el: stepLibraries, complete: librariesComplete, visible: showLibrariesStep },
+          { el: stepSubscription, complete: accessActive, visible: true },
+          { el: stepComplete, complete: allComplete, visible: true },
         ];
+
+        // Number the steps the member can see, so hidden ones leave no gap.
+        let visibleStepNumber = 0;
+        steps.forEach((step) => {
+          if (!step.el || !step.visible) {
+            return;
+          }
+          visibleStepNumber += 1;
+          const numberEl = step.el.querySelector('.step-number');
+          if (numberEl) {
+            numberEl.dataset.stepNumber = String(visibleStepNumber);
+          }
+        });
 
         let currentAssigned = false;
         for (const step of steps) {
@@ -2180,12 +2480,38 @@ const state = {
           }
           if (step.complete) {
             setStepState(step.el, 'complete');
+          } else if (!step.visible) {
+            setStepState(step.el, 'upcoming');
           } else if (!currentAssigned) {
             setStepState(step.el, 'current');
             currentAssigned = true;
           } else {
             setStepState(step.el, 'upcoming');
           }
+        }
+
+        const librariesCurrent = Boolean(
+          showLibrariesStep && stepLibraries && stepLibraries.dataset.state === 'current'
+        );
+        setElementVisibility(stepLibrariesBody, librariesCurrent);
+        if (stepLibrariesNote) {
+          const picker = getLibraryPicker();
+          if (librariesComplete) {
+            stepLibrariesNote.textContent = canChangeLibrariesLater
+              ? 'Libraries saved. You can change them anytime under Account.'
+              : 'Libraries saved.';
+          } else if (!emailComplete) {
+            stepLibrariesNote.textContent =
+              'Verify your email first, then choose the libraries you want.';
+          } else if (!plexLinked) {
+            stepLibrariesNote.textContent =
+              'Connect Plex first, then choose the libraries you want.';
+          } else if (picker) {
+            stepLibrariesNote.textContent = picker.setupCopy(canChangeLibrariesLater);
+          }
+        }
+        if (librariesCurrent) {
+          ensureStepLibrariesLoaded();
         }
 
         if (stepAccountNote) {
@@ -2234,6 +2560,9 @@ const state = {
               courtesyAccess
                 ? 'Connect Plex first to finish enabling your complimentary access.'
                 : 'Connect Plex first. Trial and subscription actions unlock immediately afterward.';
+          } else if (librariesNeeded) {
+            stepSubscriptionNote.textContent =
+              'Choose your libraries first. Your invite is created as soon as you do.';
           } else if (courtesyAccess) {
             stepSubscriptionNote.textContent =
               'Complimentary access is active. No subscription or payment is required.';
@@ -2337,6 +2666,7 @@ const state = {
           if (onboardingPanel) {
             setElementVisibility(onboardingPanel, false);
           }
+          resetLibraryPickers();
           if (passwordForm) {
             passwordForm.reset();
           }
@@ -2375,11 +2705,16 @@ const state = {
             _status === 'active' ||
             _status === 'trial' ||
             Boolean(_donorForTab.courtesyAccess);
-          if (_emailVerified && (!_plexLinked || !_accessActive)) {
+          const _librariesNeeded = Boolean(data.libraries && data.libraries.needsChoice);
+          if (_emailVerified && (!_plexLinked || !_accessActive || _librariesNeeded)) {
             setActiveDashboardTab('plex', { force: true });
           } else {
             setActiveDashboardTab('account', { force: true });
           }
+        }
+
+        if (!previouslyAuthenticated) {
+          loadLibrariesCard();
         }
 
         const donor = data.donor || {};
@@ -3208,6 +3543,10 @@ const state = {
 
       if (dashboardSetupLink) {
         dashboardSetupLink.addEventListener('click', () => {
+          if (dashboardSetupLink.dataset.nextTarget === 'libraries') {
+            focusLibraryChoice();
+            return;
+          }
           const target = dashboardSetupLink.dataset.nextTarget === 'settings' ? 'settings' : 'plex';
           setActiveDashboardTab(target);
           const setupPanel = document.getElementById(`dashboard-tabpanel-${target}`);
@@ -3611,6 +3950,24 @@ const state = {
               payload = {};
             }
             updateSessionTokenFromResponse(payload);
+            if (!response.ok && payload.needsLibraries && state.data) {
+              // The invite waits for library picks: send the member there.
+              state.data = {
+                ...state.data,
+                libraries: { ...(state.data.libraries || {}), needsChoice: true },
+              };
+              renderDashboard(state.data);
+              setStatusText(trialStatus, 'Choose your libraries first, then start your trial.', 'info');
+              if (trialStatus) {
+                trialStatus.classList.add('small');
+              }
+              focusLibraryChoice({
+                notice: 'Choose your libraries first. Then start your trial.',
+              });
+              trialButton.disabled = false;
+              trialButton.dataset.available = 'true';
+              return;
+            }
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to start a trial.');
             }

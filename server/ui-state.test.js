@@ -26,6 +26,24 @@ test('courtesy grants remain independent of recorded billing status', () => {
   assert.deepEqual(getSubscriberAttention(donor, now), []);
   assert.equal(getMemberNextStep({ donor: ready, paypal: { refreshError: 'unavailable' } }, now).key, 'billing');
 });
+test('member guidance sends members who must pick libraries to the library step', () => {
+  const libraries = { needsChoice: true, canChangeLater: true };
+  const next = getMemberNextStep({ donor: ready, libraries }, now);
+  assert.equal(next.key, 'libraries');
+  assert.equal(next.target, 'libraries');
+  assert.equal(next.tone, 'info');
+  assert.equal(next.title, 'Choose your libraries');
+  assert.equal(next.label, 'Choose libraries');
+  assert.match(next.copy, /Your invite is created as soon as you choose\./);
+  // Account and connection steps still come first.
+  assert.equal(getMemberNextStep({ donor: { ...ready, emailVerified: false }, libraries }, now).key, 'verify');
+  assert.equal(getMemberNextStep({ donor: { ...ready, hasPassword: false }, libraries }, now).key, 'password');
+  assert.equal(getMemberNextStep({ donor: { ...ready, plexLinked: false }, libraries }, now).key, 'connect');
+  // Before activation, and no longer once picks are saved.
+  assert.equal(getMemberNextStep({ donor: { ...ready, status: 'pending' }, libraries }, now).key, 'libraries');
+  assert.equal(getMemberNextStep({ donor: ready, libraries: { needsChoice: false } }, now).key, 'ready');
+  assert.equal(getMemberNextStep({ donor: ready, libraries: null }, now).key, 'ready');
+});
 test('admin review flags known facts and does not infer a missing Plex share', () => {
   assert.deepEqual(getSubscriberAttention({ ...ready, plexShared: false }, now), []);
   const notes = getSubscriberAttention({ ...ready, hasPassword: false, needsPlexInvite: true, paypalRefreshError: 'failure' }, now);

@@ -963,7 +963,7 @@ test('dashboard page includes relay advisory and FAQ guidance', () => {
   assert.match(html, /Why did my Plex invite go to a different email\?/);
 });
 
-test('dashboard continues the five-step supporter onboarding journey', () => {
+test('dashboard continues the six-step supporter onboarding journey', () => {
   const dashboardHtmlPath = path.join(
     __dirname,
     '..',
@@ -976,8 +976,30 @@ test('dashboard continues the five-step supporter onboarding journey', () => {
   assert.match(html, /id="step-account"/);
   assert.match(html, /id="step-email"/);
   assert.match(html, /id="step-plex"/);
+  assert.match(html, /id="step-libraries"/);
   assert.match(html, /id="step-subscription"/);
   assert.match(html, /id="step-complete"/);
+  // Libraries are chosen after Plex and before access is activated.
+  assert.match(
+    html,
+    /id="step-plex"[\s\S]*id="step-libraries"[\s\S]*id="step-subscription"/
+  );
+  assert.match(html, /id="step-libraries-grid" class="member-library-grid" role="group"/);
+  assert.match(html, /id="step-libraries-status" class="status-text small" role="status"/);
+  assert.match(html, /Choose at least one library\./);
+  // The portal card lives in the Account & security tab.
+  assert.match(
+    html,
+    /id="dashboard-tabpanel-settings"[\s\S]*id="libraries-card"[\s\S]*id="password-panel"/
+  );
+  assert.match(html, /id="libraries-card-status" class="status-text" role="status"/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=libraries-20261203/);
+  const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.js'), 'utf8');
+  // Picks save through the customer API; a trial refused for missing picks
+  // sends the member to the library step instead of showing an error.
+  assert.match(js, /sessionFetch\('\/api\/customer\/libraries', \{\s*method: 'PUT'/);
+  assert.match(js, /payload\.needsLibraries/);
+  assert.match(js, /dataset\.nextTarget === 'libraries'/);
   assert.doesNotMatch(
     html,
     /id="onboarding-panel"[\s\S]*?<h3 class="step-title">Share a referral invite<\/h3>/
