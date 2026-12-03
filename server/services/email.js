@@ -364,14 +364,14 @@ function getSmtpConfig(overrideSettings) {
   return settings;
 }
 
-function applyEmailBranding(value, branding = getBranding()) {
+function applyEmailBranding(value, branding = getBranding(), { keepServerNames = false } = {}) {
   if (typeof value !== 'string') {
     return value;
   }
   const branded = value
     .replace(/\{\{EMAIL_SIGNOFF\}\}/g, branding.emailSignoff)
     .replace(/\{\{BRAND_NAME\}\}/g, branding.brandName);
-  return applyMediaServerName(branded);
+  return keepServerNames ? branded : applyMediaServerName(branded);
 }
 
 /**
@@ -409,14 +409,18 @@ function createTransport(smtp) {
     verify(...args) {
       return transport.verify(...args);
     },
-    sendMail(message) {
+    // `keepServerNames` marks an email written for Silo itself, which may
+    // mention Plex on purpose ("Silo is replacing Plex"); the usual
+    // Plex-to-Silo rename is skipped for it.
+    sendMail({ keepServerNames = false, ...message }) {
       const branding = getBranding();
+      const options = { keepServerNames };
       return transport.sendMail({
         ...message,
         from: formatEmailFrom(message.from, branding),
-        subject: applyEmailBranding(message.subject, branding),
-        text: applyEmailBranding(message.text, branding),
-        html: applyEmailBranding(message.html, branding),
+        subject: applyEmailBranding(message.subject, branding, options),
+        text: applyEmailBranding(message.text, branding, options),
+        html: applyEmailBranding(message.html, branding, options),
       });
     },
   };
@@ -785,7 +789,7 @@ async function sendSiloReadyEmail({ to, name, username }, overrideSettings) {
     dashboardHtml: buildDashboardAccessHtml(dashboardUrl),
   });
 
-  await mailer.sendMail({ from: smtp.from, to, subject, text, html });
+  await mailer.sendMail({ from: smtp.from, to, subject, text, html, keepServerNames: true });
 }
 
 /**
@@ -809,7 +813,7 @@ async function sendInviteEmail(
       username: username || to,
       dashboardUrl: resolveDashboardUrl({ fallbackUrls: [inviteUrl] }),
     });
-    await mailer.sendMail({ from: smtp.from, to, ...message });
+    await mailer.sendMail({ from: smtp.from, to, ...message, keepServerNames: true });
     return;
   }
   const subject = 'Your Plex access invite';

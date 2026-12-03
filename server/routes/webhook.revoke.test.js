@@ -208,7 +208,11 @@ test('emails use the selected media server name', { concurrency: false }, async 
     smtp
   );
   assert.equal(sent[0].subject, 'Welcome to Silo');
-  assert.doesNotMatch(sent[0].text, /\bPlex\b/);
+  // The only Plex mentions are the welcome's own "replacing Plex" lines.
+  assert.doesNotMatch(
+    sent[0].text.replace(/Silo is replacing Plex|Plex keeps working/g, ''),
+    /\bPlex\b/
+  );
   assert.match(sent[0].text, /invite#t/);
 });
 

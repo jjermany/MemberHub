@@ -61,7 +61,8 @@ function buildSiloWelcome({ serverUrl = '', username = '', accountCreated = fals
   const login = String(username || '').trim();
   return {
     title: 'Welcome to Silo',
-    intro: 'Silo is our new media server, with apps that have requests and Watch Party built right in.',
+    intro:
+      'Silo is replacing Plex as the home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.',
     features: [
       {
         title: 'Request what’s missing',

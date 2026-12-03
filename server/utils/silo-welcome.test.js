@@ -6,7 +6,10 @@ const { buildSiloWelcome, SILO_APPS } = require('./silo-welcome');
 test('the Silo welcome names both features and links the official mobile apps', () => {
   const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com' });
   assert.equal(welcome.title, 'Welcome to Silo');
-  assert.match(welcome.intro, /requests and Watch Party built right in/);
+  assert.equal(
+    welcome.intro,
+    'Silo is replacing Plex as the home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.'
+  );
   assert.deepEqual(welcome.features.map((f) => f.title), ['Request what’s missing', 'Watch Party']);
   assert.deepEqual(
     welcome.apps.map((app) => app.url),
