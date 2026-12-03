@@ -8,7 +8,7 @@ test('the Silo welcome names both features and links the official mobile apps', 
   assert.equal(welcome.title, 'Welcome to Silo');
   assert.equal(
     welcome.intro,
-    'Silo is replacing Plex as the home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.'
+    'We’re migrating from Plex to Silo, the new home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.'
   );
   assert.deepEqual(welcome.features.map((f) => f.title), ['Request what’s missing', 'Watch Party']);
   assert.deepEqual(
