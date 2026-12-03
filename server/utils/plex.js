@@ -1,4 +1,4 @@
-const plexService = require('../services/plex');
+const plexService = require('../services/media-server');
 const logger = require('./logger');
 const { isInviteStale } = require('./invite-stale');
 const { hasAccessEntitlement } = require('./donor-entitlements');

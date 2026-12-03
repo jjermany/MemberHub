@@ -17,7 +17,7 @@ const {
   setDonorAccessExpirationBySubscription,
   setDonorPreexistingAccess,
 } = require('../db');
-const plexService = require('../services/plex');
+const plexService = require('../services/media-server');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
 const logger = require('../utils/logger');
@@ -49,11 +49,6 @@ router.post(
       return res.status(400).json({ error: 'Invalid webhook payload' });
     }
 
-    logEvent('paypal.webhook.received', {
-      id: event.id,
-      eventType: event.event_type,
-    });
-
     let verification;
     try {
       verification = await paypalService.verifyWebhookSignature(req.headers, event);
@@ -66,6 +61,13 @@ router.post(
       logger.warn('PayPal webhook signature invalid', verification.reason);
       return res.status(400).json({ error: 'Webhook signature invalid' });
     }
+
+    // Log only verified events so unauthenticated callers cannot write to the
+    // activity log.
+    logEvent('paypal.webhook.received', {
+      id: event.id,
+      eventType: event.event_type,
+    });
 
     await handleEvent(event);
 
@@ -129,10 +131,18 @@ function normalizeAccessExpirationTimestamp(value) {
 }
 
 function hasPlexLink(donor) {
+  // Only Plex requires members to link an account; other media servers
+  // (Silo) invite by email.
+  if (!plexService.requiresAccountLink()) {
+    return Boolean(donor);
+  }
   return Boolean(donor && donor.plexAccountId);
 }
 
 function requiresPlexRelink(donor) {
+  if (!plexService.requiresAccountLink()) {
+    return false;
+  }
   if (!donor || !donor.plexAccountId) {
     return false;
   }
@@ -199,6 +209,8 @@ async function handleSubscriptionEvent(event) {
   const lastPaymentAt =
     (billingInfo.last_payment && billingInfo.last_payment.time) || null;
   const subscriber = extractSubscriber(resource);
+  const previousDonor = subscriptionId ? getDonorBySubscriptionId(subscriptionId) : null;
+  const previousStatus = ((previousDonor && previousDonor.status) || '').toLowerCase();
 
   let donor = upsertDonor({
     subscriptionId,
@@ -220,7 +232,13 @@ async function handleSubscriptionEvent(event) {
     'BILLING.SUBSCRIPTION.SUSPENDED': 'suspended',
   };
 
-  if (terminationEventStatusMap[event.event_type]) {
+  // An UPDATED (or other) event can be the first to report that the
+  // subscription ended; treat that transition like a cancellation.
+  const terminalStatuses = new Set(Object.values(terminationEventStatusMap));
+  const transitionedToTerminal =
+    terminalStatuses.has(status) && !terminalStatuses.has(previousStatus);
+
+  if (terminationEventStatusMap[event.event_type] || transitionedToTerminal) {
     const terminationStatus = status || terminationEventStatusMap[event.event_type];
     donor =
       (await handleCancellation(donor, {
@@ -327,10 +345,20 @@ async function handleCancellation(
     return donor;
   }
 
-  await revokeDonorAccess(donor, {
+  const revocation = await revokeDonorAccess(donor, {
     context: 'paypal-webhook',
     reason: 'subscription_cancelled',
   });
+  if (revocation && revocation.completed === false) {
+    // Keep the expiry so the scheduled job retries the revocation.
+    logEvent('donor.access.revoke.retry_scheduled', {
+      donorId: donor.id,
+      subscriptionId,
+      source: 'webhook-immediate',
+      error: revocation.error || '',
+    });
+    return donor;
+  }
   setDonorAccessExpirationBySubscription(subscriptionId, null);
   logEvent('donor.access.expiration.reached', {
     donorId: donor.id,
@@ -342,9 +370,18 @@ async function handleCancellation(
   return donor;
 }
 
+/**
+ * Removes a member's media-server access.
+ *
+ * Resolves to `{ completed: true }` when nothing more needs doing (revoked,
+ * already gone, intentionally preserved, or no media server configured) and
+ * `{ completed: false, error }` when the server could not be reached or
+ * refused the request. Callers keep the access expiry on failure so the
+ * scheduled job retries instead of leaving access in place forever.
+ */
 async function revokeDonorAccess(donor, options = {}) {
-  if (!donor.email && !donor.plexAccountId) {
-    return;
+  if (!donor.email && !donor.plexAccountId && !donor.plexEmail) {
+    return { completed: true, skipped: true };
   }
 
   if (donor.courtesyAccess) {
@@ -357,7 +394,7 @@ async function revokeDonorAccess(donor, options = {}) {
       email: donor.email,
       reason: 'courtesy_access',
     });
-    return;
+    return { completed: true, preserved: true };
   }
 
   // Preserve access for users who had it before subscribing
@@ -372,14 +409,27 @@ async function revokeDonorAccess(donor, options = {}) {
       email: donor.email,
       reason: 'had_preexisting_access',
     });
-    return;
+    return { completed: true, preserved: true };
   }
+
+  let completed = true;
+  let failure = '';
+  const latestInvite = getLatestActiveInviteForDonor(donor.id);
+  // The server-side identity may differ from the billing email: try the
+  // linked/invited addresses too, so unlinking cannot dodge revocation.
+  const identityEmails = [
+    donor.plexEmail,
+    latestInvite && latestInvite.plexEmail,
+    latestInvite && latestInvite.recipientEmail,
+    donor.email,
+  ].filter(Boolean);
 
   if (plexService.isConfigured()) {
     try {
       const result = await plexService.revokeUser({
         plexAccountId: donor.plexAccountId,
-        email: donor.email,
+        email: identityEmails[0] || donor.email,
+        emails: identityEmails,
       });
       if (result.success) {
         const invite = getLatestActiveInviteForDonor(donor.id);
@@ -402,7 +452,14 @@ async function revokeDonorAccess(donor, options = {}) {
           );
       }
     } catch (err) {
-      logger.warn('Failed to revoke Plex access automatically', err.message);
+      completed = false;
+      failure = err && err.message ? err.message : String(err);
+      logger.warn('Failed to revoke Plex access automatically', failure);
+      logEvent('plex.access.revoke_failed', {
+        donorId: donor.id,
+        error: failure,
+        context: options.context,
+      });
     }
   }
 
@@ -419,6 +476,8 @@ async function revokeDonorAccess(donor, options = {}) {
       logger.warn('Failed to cancel Plex invite automatically', err.message);
     }
   }
+
+  return completed ? { completed: true } : { completed: false, error: failure };
 }
 
 function extractSubscriptionIdFromPayment(resource = {}) {
@@ -511,6 +570,27 @@ async function handlePaymentEvent(event) {
     currency,
     paidAt,
   });
+
+  // A delayed or replayed payment must not resurrect a subscription that has
+  // ended. Confirm with PayPal before reactivating a terminal member.
+  if (['cancelled', 'expired', 'suspended'].includes(previousStatus) && !donorWasMissing) {
+    let liveStatus = '';
+    try {
+      const live = await paypalService.getSubscription(subscriptionId);
+      liveStatus = String((live && live.status) || '').toLowerCase();
+    } catch (err) {
+      logger.warn('Unable to confirm subscription status for payment event', err.message);
+    }
+    if (liveStatus !== 'active') {
+      logEvent('paypal.payment.reactivation_skipped', {
+        donorId: donor.id,
+        subscriptionId,
+        previousStatus,
+        liveStatus: liveStatus || 'unknown',
+      });
+      return;
+    }
+  }
 
   const updatedDonor = updateDonorStatus(subscriptionId, 'active', paidAt);
   if (updatedDonor) {

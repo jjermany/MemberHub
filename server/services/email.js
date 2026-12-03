@@ -367,9 +367,28 @@ function applyEmailBranding(value, branding = getBranding()) {
   if (typeof value !== 'string') {
     return value;
   }
-  return value
+  const branded = value
     .replace(/\{\{EMAIL_SIGNOFF\}\}/g, branding.emailSignoff)
     .replace(/\{\{BRAND_NAME\}\}/g, branding.brandName);
+  return applyMediaServerName(branded);
+}
+
+/**
+ * Templates are written for Plex. When the admin selects another media server
+ * (e.g. Silo), swap the visible server name at delivery time. The match is
+ * case-sensitive and whole-word, so URLs such as app.plex.tv are untouched.
+ */
+function applyMediaServerName(value) {
+  let label = 'Plex';
+  try {
+    label = settingsState.getMediaServerInfo().label || 'Plex';
+  } catch (err) {
+    label = 'Plex';
+  }
+  if (label === 'Plex' || typeof value !== 'string') {
+    return value;
+  }
+  return value.replace(/\bPlex\b/g, label);
 }
 
 function createTransport(smtp) {

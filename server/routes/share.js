@@ -168,11 +168,21 @@ function rejectUnavailableShareLink(shareLink, res) {
 }
 
 
+const mediaServer = require('../services/media-server');
+
 function hasPlexLink(donor) {
+  // Only Plex requires members to link an account; other media servers
+  // (Silo) invite by email.
+  if (!mediaServer.requiresAccountLink()) {
+    return Boolean(donor);
+  }
   return Boolean(donor && donor.plexAccountId);
 }
 
 function requiresPlexRelink(donor) {
+  if (!mediaServer.requiresAccountLink()) {
+    return false;
+  }
   if (!donor || !donor.plexAccountId) {
     return false;
   }
@@ -345,6 +355,7 @@ function buildShareResponse({
 
   return {
     warning: getDonorRelayWarning(donor),
+    mediaServer: mediaServer.getProviderInfo(),
     donor: donor
       ? {
           id: donor.id,
@@ -1219,6 +1230,16 @@ router.post(
         });
       }
 
+      // A share link must never replace the password or email of an account
+      // that is already set up: anyone holding a forwarded link could take it
+      // over. Existing members sign in or use "Forgot password".
+      if (!isFirstAccountSetup) {
+        return res.status(409).json({
+          error:
+            'This account is already set up. Sign in from the member dashboard, or use "Forgot password" to reset it.',
+        });
+      }
+
       let activeDonor = donor;
       const updates = {};
       if (normalizedEmail && normalizedEmail !== normalizeEmail(donor.email)) {
@@ -1423,14 +1444,25 @@ router.post(
         getDonorBySubscriptionId(normalizedSubscriptionId) ||
         getDonorBySubscriptionId(subscriptionInput);
     }
+    let matchedByEmailOnly = false;
     if (!activeDonor) {
       activeDonor = getDonorByEmailAddress(normalizedEmail);
+      matchedByEmailOnly = Boolean(activeDonor);
     }
 
     if (activeDonor) {
       if (activeDonor.hasPassword) {
         return res.status(409).json({
           error: 'This account already has a password. Please log in instead.',
+        });
+      }
+      // Binding an existing account by a typed email alone would let anyone
+      // set its password before the real owner does. Ownership is proven by a
+      // verified PayPal subscription or by the emailed reset link instead.
+      if (matchedByEmailOnly && !verifiedSubscription) {
+        return res.status(409).json({
+          error:
+            'An account already exists for this email. Use "Forgot password" on the member dashboard to set your password securely, or enter your PayPal subscription ID here.',
         });
       }
       const updates = {};

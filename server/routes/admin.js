@@ -39,7 +39,9 @@ const {
 const { requireAdmin } = require('../middleware/auth');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
-const plexService = require('../services/plex');
+const plexService = require('../services/media-server');
+const plexProvider = require('../services/plex');
+const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
@@ -78,7 +80,7 @@ const {
 } = require('../utils/totp');
 const SESSION_COOKIE_NAME = 'plex-donate.sid';
 const PENDING_ADMIN_LOGIN_TTL_MS = 10 * 60 * 1000;
-const TESTABLE_SETTINGS_GROUPS = new Set(['app', 'paypal', 'smtp', 'plex']);
+const TESTABLE_SETTINGS_GROUPS = new Set(['app', 'paypal', 'smtp', 'plex', 'silo']);
 
 function normalizeHealthMessage(value) {
   const message = value == null ? '' : String(value).trim();
@@ -1115,6 +1117,7 @@ router.get(
         configured: plexContext.configured,
         error: plexContext.error,
       },
+      mediaServer: plexService.getProviderInfo(),
       events,
       settings,
       shareLinks,
@@ -1801,7 +1804,11 @@ router.get(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const settings = settingsStore.getSettings();
-    res.json({ settings, csrfToken: res.locals.csrfToken });
+    res.json({
+      settings,
+      mediaServer: plexService.getProviderInfo(),
+      csrfToken: res.locals.csrfToken,
+    });
   })
 );
 
@@ -1891,7 +1898,14 @@ router.post(
           settingsStore.getGroup(group),
           testedConfig
         );
-        result = await plexService.verifyConnection(testedConfig);
+        result = await plexProvider.verifyConnection(testedConfig);
+      } else if (group === 'silo') {
+        testedConfig = settingsStore.previewGroup('silo', overrides);
+        testedSavedSettings = settingsGroupsEqual(
+          settingsStore.getGroup(group),
+          testedConfig
+        );
+        result = await siloProvider.verifyConnection(testedConfig);
       }
 
       logger.info(`Verified ${group} settings`);

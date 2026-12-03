@@ -1,0 +1,213 @@
+process.env.NODE_ENV = 'test';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
+  const testDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-revoke-db-'));
+  process.env.DATABASE_FILE = path.join(testDbDir, 'database.sqlite');
+}
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+
+const webhookRouter = require('./webhook');
+const { db, createDonor, getDonorById, updateDonorStatus } = require('../db');
+const paypalService = require('../services/paypal');
+const plexService = require('../services/plex');
+const emailService = require('../services/email');
+const settingsStore = require('../state/settings');
+const nodemailer = require('nodemailer');
+
+function resetDatabase() {
+  db.exec(`
+    DELETE FROM invites;
+    DELETE FROM payments;
+    DELETE FROM events;
+    DELETE FROM settings;
+    DELETE FROM donors;
+  `);
+}
+
+function stub(t, target, key, value) {
+  const original = target[key];
+  target[key] = value;
+  t.after(() => {
+    target[key] = original;
+  });
+}
+
+function startServer() {
+  const app = express();
+  app.use('/', webhookRouter);
+  return new Promise((resolve) => {
+    const server = app.listen(0, () => {
+      const { port } = server.address();
+      resolve({
+        origin: `http://127.0.0.1:${port}`,
+        close: () => new Promise((done) => server.close(done)),
+      });
+    });
+  });
+}
+
+async function postEvent(origin, event) {
+  const response = await fetch(`${origin}/`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(event),
+  });
+  assert.equal(response.status, 200);
+}
+
+test('revokeDonorAccess reports failure so the expiry is kept for retry', { concurrency: false }, async (t) => {
+  resetDatabase();
+  stub(t, plexService, 'isConfigured', () => true);
+  stub(t, plexService, 'revokeUser', async () => {
+    throw new Error('Plex is down');
+  });
+  stub(t, emailService, 'sendCancellationEmail', async () => {});
+  stub(t, paypalService, 'verifyWebhookSignature', async () => ({ verified: true }));
+  stub(t, paypalService, 'getSubscription', async () => {
+    throw new Error('not needed');
+  });
+
+  const donor = createDonor({
+    email: 'gone@example.com',
+    subscriptionId: 'I-GONE',
+    status: 'active',
+  });
+
+  const outcome = await webhookRouter.revokeDonorAccess(donor, { context: 'test' });
+  assert.deepEqual(outcome, { completed: false, error: 'Plex is down' });
+
+  const server = await startServer();
+  try {
+    await postEvent(server.origin, {
+      id: 'EVT-1',
+      event_type: 'BILLING.SUBSCRIPTION.CANCELLED',
+      resource: {
+        id: 'I-GONE',
+        status: 'CANCELLED',
+        billing_info: { next_billing_time: '2020-01-01T00:00:00Z' },
+        subscriber: { email_address: 'gone@example.com' },
+      },
+    });
+  } finally {
+    await server.close();
+  }
+
+  const after = getDonorById(donor.id);
+  assert.equal(after.status, 'cancelled');
+  assert.ok(after.accessExpiresAt, 'expiry must remain so the scheduled job retries');
+});
+
+test('revokeDonorAccess completes when the server revoke succeeds', { concurrency: false }, async (t) => {
+  resetDatabase();
+  const calls = [];
+  stub(t, plexService, 'isConfigured', () => true);
+  stub(t, plexService, 'revokeUser', async (args) => {
+    calls.push(args);
+    return { success: true };
+  });
+  const donor = createDonor({
+    email: 'billing@example.com',
+    subscriptionId: 'I-OK',
+    status: 'cancelled',
+  });
+  db.prepare('UPDATE donors SET plex_email = ? WHERE id = ?').run('stream@example.com', donor.id);
+
+  const outcome = await webhookRouter.revokeDonorAccess(getDonorById(donor.id), { context: 'test' });
+  assert.equal(outcome.completed, true);
+  // The streaming identity is tried first; the billing email is a fallback.
+  assert.equal(calls[0].email, 'stream@example.com');
+  assert.deepEqual(calls[0].emails, ['stream@example.com', 'billing@example.com']);
+});
+
+test('UPDATED event reporting a cancelled subscription schedules expiry', { concurrency: false }, async (t) => {
+  resetDatabase();
+  stub(t, emailService, 'sendCancellationEmail', async () => {});
+  stub(t, paypalService, 'verifyWebhookSignature', async () => ({ verified: true }));
+  stub(t, paypalService, 'getSubscription', async () => ({
+    status: 'CANCELLED',
+    billing_info: { next_billing_time: '2031-05-01T00:00:00Z' },
+  }));
+  const donor = createDonor({
+    email: 'upd@example.com',
+    subscriptionId: 'I-UPD',
+    status: 'active',
+  });
+
+  const server = await startServer();
+  try {
+    await postEvent(server.origin, {
+      id: 'EVT-2',
+      event_type: 'BILLING.SUBSCRIPTION.UPDATED',
+      resource: {
+        id: 'I-UPD',
+        status: 'CANCELLED',
+        billing_info: { next_billing_time: '2031-05-01T00:00:00Z' },
+        subscriber: { email_address: 'upd@example.com' },
+      },
+    });
+  } finally {
+    await server.close();
+  }
+
+  const after = getDonorById(donor.id);
+  assert.equal(after.status, 'cancelled');
+  assert.ok(after.accessExpiresAt);
+});
+
+test('a late payment does not reactivate a cancelled subscription', { concurrency: false }, async (t) => {
+  resetDatabase();
+  stub(t, paypalService, 'verifyWebhookSignature', async () => ({ verified: true }));
+  stub(t, paypalService, 'getSubscription', async () => ({ status: 'CANCELLED' }));
+  const donor = createDonor({
+    email: 'late@example.com',
+    subscriptionId: 'I-LATE',
+    status: 'active',
+  });
+  updateDonorStatus('I-LATE', 'cancelled');
+
+  const server = await startServer();
+  try {
+    await postEvent(server.origin, {
+      id: 'EVT-3',
+      event_type: 'PAYMENT.SALE.COMPLETED',
+      resource: {
+        id: 'PAY-1',
+        billing_agreement_id: 'I-LATE',
+        amount: { total: '5.00', currency: 'USD' },
+      },
+    });
+  } finally {
+    await server.close();
+  }
+
+  assert.equal(getDonorById(donor.id).status, 'cancelled');
+});
+
+test('emails use the selected media server name', { concurrency: false }, async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const smtp = { host: 'smtp.test', port: 2525, secure: false, user: '', pass: '', from: 'a@example.com' };
+  const sent = [];
+  stub(t, nodemailer, 'createTransport', () => ({
+    sendMail: async (message) => {
+      sent.push(message);
+      return {};
+    },
+  }));
+
+  await emailService.sendInviteEmail(
+    { to: 'm@example.com', inviteUrl: 'https://silo.example.com/invite#t', name: 'M', subscriptionId: 'I-1' },
+    smtp
+  );
+  assert.equal(sent[0].subject, 'Your Silo access invite');
+  assert.doesNotMatch(sent[0].text, /\bPlex\b/);
+  assert.match(sent[0].text, /invite#t/);
+});

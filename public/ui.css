@@ -867,3 +867,22 @@ html.donor-detail-modal-open #theme-toggle { visibility: hidden; }
   :root[data-ui-shell='admin'] #dashboard-view-overview .admin-metric-card { padding-block: 10px; }
   :root[data-ui-shell='admin'] #dashboard-view-overview .system-health-panel { padding-block: 8px; margin: 0; }
 }
+
+/* Audit fixes (2026-12): a visible keyboard focus ring everywhere, and calmer
+   motion for people who ask for it. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.donor-card:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

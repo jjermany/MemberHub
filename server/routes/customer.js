@@ -28,6 +28,7 @@ const {
   revokeInvite,
   setDonorPreexistingAccess,
   getDonorEmailVerificationToken,
+  getDonorByEmailAddress,
   markDonorEmailVerified,
   markEmailVerificationTokenUsed,
   clearDonorEmailVerificationTokens,
@@ -72,7 +73,7 @@ const {
 } = require('../utils/paypal');
 const config = require('../config');
 const plexOAuth = require('../services/plex-oauth');
-const plexService = require('../services/plex');
+const plexService = require('../services/media-server');
 const {
   ensureSessionToken,
   hasValidSessionToken,
@@ -382,6 +383,11 @@ function isShareInviteUsed(shareInvite) {
 
 
 function hasPlexLink(donor) {
+  // Only Plex requires members to link an account; other media servers
+  // (Silo) invite by email.
+  if (!plexService.requiresAccountLink()) {
+    return Boolean(donor);
+  }
   return Boolean(donor && donor.plexAccountId);
 }
 
@@ -398,6 +404,9 @@ function plexEmailsMatch(donor) {
 }
 
 function requiresPlexRelink(donor) {
+  if (!plexService.requiresAccountLink()) {
+    return false;
+  }
   if (!donor || !donor.plexAccountId) {
     return false;
   }
@@ -656,6 +665,7 @@ function buildDashboardResponse({
         ? nextInviteAvailableAt
         : null,
     announcement: sanitizeAnnouncement(announcementSettings),
+    mediaServer: plexService.getProviderInfo(),
     integrations: {
       overseerr: {
         url: overseerrUrl,
@@ -1108,11 +1118,15 @@ router.post(
       message: PASSWORD_RESET_SUCCESS_MESSAGE,
     };
 
-    if (!authRecord || !authRecord.donor || !authRecord.passwordHash) {
+    if (!authRecord || !authRecord.donor) {
       return res.json(genericResponse);
     }
 
-    if (!authRecord.donor.emailVerified) {
+    // Accounts that have never set a password (for example, created by a
+    // PayPal webhook) may use the emailed link to set one: the link itself
+    // proves control of the mailbox. Accounts with a password still need a
+    // verified email first.
+    if (authRecord.passwordHash && !authRecord.donor.emailVerified) {
       return res.json(genericResponse);
     }
 
@@ -1272,6 +1286,10 @@ router.post(
         }
 
         let updatedDonor = updateDonorPassword(donor.id, hashedPassword);
+        if (!updatedDonor.emailVerified) {
+          // The emailed reset link proves control of this address.
+          updatedDonor = markDonorEmailVerified(updatedDonor.id) || updatedDonor;
+        }
         markPasswordResetTokenUsed(tokenRecord.id);
         clearDonorPasswordResetTokens(updatedDonor.id);
 
@@ -1824,6 +1842,15 @@ router.post(
       return res.status(400).json({
         error: 'Enter a valid PayPal subscription ID (format like I-XXXX).',
       });
+    }
+
+    if (email !== normalizeEmail(donor.email)) {
+      const owner = getDonorByEmailAddress(email);
+      if (owner && owner.id !== donor.id) {
+        return res.status(409).json({
+          error: 'That email is already used by another account.',
+        });
+      }
     }
 
     const updates = { email, name };

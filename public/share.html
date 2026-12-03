@@ -25,6 +25,7 @@
     <title>Member Hub Invite</title>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
     <script src="/branding.js?v=member-hub-20260730" defer></script>
+    <script src="/media-server.js?v=silo-20261203"></script>
     <script>
       (() => {
         try {
@@ -1025,12 +1026,12 @@
             <p class="muted small" id="trial-message">
               Link Plex and start watching for 7 days. No payment info is required.
             </p>
-            <button id="trial-button" class="cta-button">Start risk-free trial</button>
+            <button id="trial-button" class="cta-button" type="button">Start risk-free trial</button>
             <p id="trial-status" class="status-text small" aria-live="polite"></p>
           </div>
           <div id="payment-options" style="margin-top: 24px;">
             <div style="display: flex; flex-direction: column; gap: 12px;">
-              <button id="paypal-checkout-button" class="cta-button" disabled>
+              <button id="paypal-checkout-button" class="cta-button" type="button" disabled>
                 Subscribe with PayPal
               </button>
               <p id="paypal-status" class="status-text small"></p>
@@ -1299,7 +1300,7 @@
           (isAppleRelayEmail(email) ? defaultWarning : '');
 
         if (warning) {
-          accountRelayWarning.innerHTML = warning;
+          accountRelayWarning.textContent = warning;
           accountRelayWarning.classList.remove('hidden');
           return;
         }
@@ -2044,7 +2045,36 @@
         }
       }
 
+      /* Parse a JSON body without crashing on proxy error pages (502, 413…). */
+      async function readJsonResponse(response) {
+        let text = '';
+        try {
+          text = await response.text();
+        } catch (err) {
+          text = '';
+        }
+        if (!text) {
+          return {};
+        }
+        try {
+          return JSON.parse(text);
+        } catch (err) {
+          return {
+            error: response.ok
+              ? 'Unexpected response from the server. Refresh and try again.'
+              : `The server is unavailable right now (HTTP ${response.status}). Try again shortly.`,
+          };
+        }
+      }
+
       function render(data) {
+        renderContent(data);
+        if (window.MemberHubMediaServer && data && data.mediaServer) {
+          window.MemberHubMediaServer.apply(data.mediaServer);
+        }
+      }
+
+      function renderContent(data) {
         state.trialRequestPending = false;
         state.data = data;
         updateRelayWarning((data && data.donor && data.donor.email) || (data && data.prospect && data.prospect.email) || (accountEmailInput && accountEmailInput.value) || '', data && data.warning);
@@ -2389,7 +2419,7 @@
         }
         try {
           const response = await fetch(`/api/share/${encodeURIComponent(state.token)}`);
-          const payload = await response.json();
+          const payload = await readJsonResponse(response);
           if (!response.ok) {
             throw new Error(payload.error || 'Unable to load share link');
           }
@@ -2489,7 +2519,7 @@
             }),
           }
         );
-        const payload = await response.json();
+        const payload = await readJsonResponse(response);
         if (!response.ok) {
           throw new Error(payload.error || 'Failed to save account');
         }
@@ -2546,7 +2576,7 @@
                 body: JSON.stringify({ sessionToken: state.sessionToken }),
               }
             );
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             if (!response.ok) {
               if (payload && payload.payload) {
                 render(payload.payload);
@@ -2588,7 +2618,7 @@
                 body: JSON.stringify({ sessionToken: state.sessionToken }),
               }
             );
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             if (!response.ok) {
               throw new Error(payload.error || 'Failed to start PayPal checkout');
             }
@@ -2656,7 +2686,7 @@
               sessionToken: state.sessionToken,
             }),
           });
-          const payload = await response.json();
+          const payload = await readJsonResponse(response);
           responseData = payload;
           if (!response.ok) {
             if (payload && payload.payload) {

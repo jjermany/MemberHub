@@ -1,0 +1,296 @@
+process.env.NODE_ENV = 'test';
+
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+
+const fetchModulePath = require.resolve('node-fetch');
+const siloModulePath = path.join(__dirname, 'silo.js');
+const mediaServerModulePath = path.join(__dirname, 'media-server.js');
+const settingsStore = require('../state/settings');
+
+const BASE = 'https://silo.example.com';
+
+function jsonResponse(status, body, headers = {}) {
+  const text = body === undefined ? '' : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: String(status),
+    headers: { get: (name) => headers[String(name).toLowerCase()] || null },
+    json: async () => (text ? JSON.parse(text) : {}),
+    text: async () => text,
+  };
+}
+
+async function withMockedFetch(mockImpl, run) {
+  require('node-fetch');
+  const originalFetch = require.cache[fetchModulePath].exports;
+  require.cache[fetchModulePath].exports = mockImpl;
+  delete require.cache[siloModulePath];
+  delete require.cache[mediaServerModulePath];
+  const silo = require('./silo');
+  try {
+    return await run(silo);
+  } finally {
+    delete require.cache[siloModulePath];
+    delete require.cache[mediaServerModulePath];
+    require.cache[fetchModulePath].exports = originalFetch;
+  }
+}
+
+beforeEach(() => {
+  settingsStore.updateGroup('silo', {
+    baseUrl: `${BASE}/`,
+    apiKey: 'sa_test',
+    libraryIds: '1, 2',
+    revokeMode: 'disable',
+    inviteDelivery: 'memberhub',
+  });
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+});
+
+test('silo settings normalize URL, library ids and enum values', () => {
+  const normalized = settingsStore.updateGroup('silo', {
+    baseUrl: 'https://silo.example.com///',
+    libraryIds: ' 3 ,, 4 ',
+    revokeMode: 'nuke',
+    inviteDelivery: 'carrier-pigeon',
+  });
+  assert.equal(normalized.baseUrl, 'https://silo.example.com');
+  assert.equal(normalized.libraryIds, '3,4');
+  assert.equal(normalized.revokeMode, 'disable');
+  assert.equal(normalized.inviteDelivery, 'memberhub');
+  assert.equal(settingsStore.updateGroup('mediaServer', { provider: 'emby' }).provider, 'plex');
+});
+
+test('createInvite creates a native invitation bound to the email', async () => {
+  const calls = [];
+  await withMockedFetch(async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [], page: { has_more: false } });
+    }
+    if (url === `${BASE}/api/v2/admin/invitations`) {
+      return jsonResponse(201, {
+        invitation: { id: '42', status: 'pending', created_at: '2026-12-03T00:00:00.000Z', library_ids: ['1', '2'] },
+        claim_url: `${BASE}/invite#tok`,
+        delivery_status: 'not_configured',
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    const result = await silo.createInvite({ email: 'Member@Example.com' });
+    assert.equal(result.inviteId, '42');
+    assert.equal(result.inviteUrl, `${BASE}/invite#tok`);
+    assert.equal(result.status, 'pending');
+  });
+
+  const lookup = calls[0];
+  assert.match(lookup.url, /identity=Member%40Example\.com/);
+  assert.equal(lookup.options.headers.Authorization, 'Bearer sa_test');
+  const create = calls[1];
+  assert.equal(create.options.method, 'POST');
+  assert.deepEqual(JSON.parse(create.options.body), {
+    email: 'Member@Example.com',
+    role: 'user',
+    library_ids: ['1', '2'],
+  });
+});
+
+test('createInvite re-enables a disabled existing account instead of inviting', async () => {
+  const calls = [];
+  await withMockedFetch(async (url, options = {}) => {
+    calls.push({ url, method: options.method, headers: options.headers, body: options.body });
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, {
+        items: [{ id: '7', email: 'm@example.com', username: 'm', enabled: false, role: 'user' }],
+      });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'GET') {
+      return jsonResponse(
+        200,
+        { id: '7', email: 'm@example.com', enabled: false, role: 'user' },
+        { etag: '"v1"' }
+      );
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'PUT') {
+      return jsonResponse(204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    const result = await silo.createInvite({ email: 'm@example.com' });
+    assert.equal(result.existingAccount, true);
+    assert.equal(result.reactivated, true);
+    assert.equal(result.inviteUrl, `${BASE}/`);
+  });
+  const put = calls.find((call) => call.method === 'PUT');
+  assert.equal(put.headers['If-Match'], '"v1"');
+  assert.deepEqual(JSON.parse(put.body), { enabled: true });
+  assert.ok(!calls.some((call) => call.url.endsWith('/admin/invitations')));
+});
+
+test('createInvite refuses to touch administrator accounts', async () => {
+  await withMockedFetch(async (url) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, {
+        items: [{ id: '1', email: 'owner@example.com', enabled: true, role: 'admin', is_owner: true }],
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    await assert.rejects(silo.createInvite({ email: 'owner@example.com' }), /administrator/);
+  });
+});
+
+test('revokeUser matches by email, never by a stored Plex account id', async () => {
+  const calls = [];
+  await withMockedFetch(async (url, options = {}) => {
+    calls.push({ url, method: options.method || 'GET' });
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`) && url.includes('identity=plex%40example.com')) {
+      return jsonResponse(200, { items: [] });
+    }
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`) && url.includes('identity=billing%40example.com')) {
+      return jsonResponse(200, { items: [{ id: '9', email: 'billing@example.com', enabled: true, role: 'user' }] });
+    }
+    if (url === `${BASE}/api/v2/admin/users/9` && options.method === 'GET') {
+      return jsonResponse(200, { id: '9', enabled: true, role: 'user' }, { etag: 'W/"e"' });
+    }
+    if (url === `${BASE}/api/v2/admin/users/9` && options.method === 'PUT') {
+      return jsonResponse(204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    const result = await silo.revokeUser({
+      plexAccountId: '9',
+      email: 'plex@example.com',
+      emails: ['plex@example.com', 'billing@example.com'],
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.shareId, 'silo:9');
+    assert.equal(result.mode, 'disable');
+  });
+  // The raw Plex id "9" must not be looked up directly as a Silo user id.
+  assert.ok(
+    calls.findIndex((c) => c.url.endsWith('/admin/users/9')) >
+      calls.findIndex((c) => c.url.includes('identity=billing'))
+  );
+});
+
+test('revokeUser deletes the account when configured to', async () => {
+  settingsStore.updateGroup('silo', { revokeMode: 'delete' });
+  const methods = [];
+  await withMockedFetch(async (url, options = {}) => {
+    methods.push(`${options.method || 'GET'} ${url.replace(BASE, '')}`);
+    if (url.includes('identity=')) {
+      return jsonResponse(200, { items: [{ id: '5', email: 'a@example.com', enabled: true, role: 'user' }] });
+    }
+    if (url.endsWith('/admin/users/5') && options.method === 'GET') {
+      return jsonResponse(200, { id: '5', enabled: true, role: 'user' }, { etag: '"x"' });
+    }
+    if (url.endsWith('/admin/users/5') && options.method === 'DELETE') {
+      return jsonResponse(204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    const result = await silo.revokeUser({ email: 'a@example.com' });
+    assert.equal(result.success, true);
+    assert.equal(result.mode, 'delete');
+  });
+  assert.ok(methods.includes('DELETE /api/v2/admin/users/5'));
+});
+
+test('getCurrentPlexShares maps enabled members and pending invitations', async () => {
+  await withMockedFetch(async (url) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, {
+        items: [
+          { id: '1', email: 'owner@example.com', enabled: true, role: 'admin', is_owner: true },
+          { id: '2', email: 'on@example.com', username: 'on', enabled: true, role: 'user' },
+          { id: '3', email: 'off@example.com', enabled: false, role: 'user' },
+        ],
+        page: { has_more: false },
+      });
+    }
+    if (url.startsWith(`${BASE}/api/v2/admin/invitations?`)) {
+      return jsonResponse(200, {
+        items: [
+          { id: '10', status: 'pending', email: 'invited@example.com' },
+          { id: '11', status: 'accepted', email: 'on@example.com' },
+        ],
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    const { success, shares } = await silo.getCurrentPlexShares();
+    assert.equal(success, true);
+    assert.deepEqual(
+      shares.map((share) => [share.id, share.pending]),
+      [
+        ['silo:2', false],
+        ['invitation:10', true],
+      ]
+    );
+    assert.equal(
+      silo.checkDonorHasPlexShare({ email: 'ON@example.com', plexAccountId: '2' }, shares),
+      true
+    );
+    // A Plex account id equal to a Silo id must not count as a match.
+    assert.equal(
+      silo.checkDonorHasPlexShare({ email: 'other@example.com', plexAccountId: 'silo:2' }, shares),
+      false
+    );
+  });
+});
+
+test('verifyConnection reports libraries and rejects unknown library ids', async () => {
+  const mock = async (url) => {
+    if (url === `${BASE}/api/v2/system/info`) {
+      return jsonResponse(200, { server_version: '0.9.0', api_major: 2 });
+    }
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [] });
+    }
+    if (url === `${BASE}/api/v2/libraries`) {
+      return jsonResponse(200, { items: [{ id: '1', name: 'Movies', type: 'movie', enabled: true }] });
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  await withMockedFetch(mock, async (silo) => {
+    await assert.rejects(silo.verifyConnection(), /do not exist on the Silo server: 2/);
+    const result = await silo.verifyConnection({ libraryIds: '1' });
+    assert.match(result.message, /Silo 0\.9\.0/);
+    assert.deepEqual(result.libraries, [{ id: '1', title: 'Movies', type: 'movie', enabled: true }]);
+  });
+});
+
+test('a rejected API key produces an actionable error', async () => {
+  await withMockedFetch(async () => jsonResponse(401, { title: 'Unauthorized' }), async (silo) => {
+    await assert.rejects(silo.listUsers(), /rejected the API key/);
+  });
+});
+
+test('media-server dispatcher follows the selected provider', async () => {
+  await withMockedFetch(async (url) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [{ id: '4', email: 'x@example.com', enabled: true, role: 'user' }] });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async () => {
+    const mediaServer = require('./media-server');
+    assert.equal(mediaServer.getProviderId(), 'plex');
+    assert.equal(mediaServer.requiresAccountLink(), true);
+
+    settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+    assert.equal(mediaServer.getProviderId(), 'silo');
+    assert.equal(mediaServer.requiresAccountLink(), false);
+    assert.equal(mediaServer.isConfigured(), true);
+    assert.deepEqual(mediaServer.getProviderInfo(), {
+      id: 'silo',
+      label: 'Silo',
+      appUrl: `${BASE}/`,
+    });
+    const users = await mediaServer.listUsers();
+    assert.equal(users[0].id, 'silo:4');
+  });
+});

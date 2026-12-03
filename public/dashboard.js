@@ -14,6 +14,28 @@ const state = {
           replyDrafts: {},
         },
       };
+      /* Parse a JSON body without crashing on proxy error pages (502, 413…). */
+      async function readJsonResponse(response) {
+        let text = '';
+        try {
+          text = await response.text();
+        } catch (err) {
+          text = '';
+        }
+        if (!text) {
+          return {};
+        }
+        try {
+          return JSON.parse(text);
+        } catch (err) {
+          return {
+            error: response.ok
+              ? 'Unexpected response from the server. Refresh and try again.'
+              : `The server is unavailable right now (HTTP ${response.status}). Try again shortly.`,
+          };
+        }
+      }
+
       function getBrandName() {
         return window.MemberHubBranding &&
           typeof window.MemberHubBranding.getName === 'function'
@@ -1045,7 +1067,7 @@ const state = {
           });
           let payload = {};
           try {
-            payload = await response.json();
+            payload = await readJsonResponse(response);
           } catch (err) {
             payload = {};
           }
@@ -1466,7 +1488,7 @@ const state = {
           supportLoading = true;
           try {
             const response = await sessionFetch('/api/customer/support');
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(
@@ -1646,7 +1668,7 @@ const state = {
         }
         let payload = {};
         try {
-          payload = await response.json();
+          payload = await readJsonResponse(response);
         } catch (err) {
           payload = {};
         }
@@ -2250,6 +2272,14 @@ const state = {
       }
 
       function renderDashboard(data) {
+        renderDashboardContent(data);
+        // Dynamic copy is written for Plex; relabel after every render.
+        if (window.MemberHubMediaServer && data && data.mediaServer) {
+          window.MemberHubMediaServer.apply(data.mediaServer);
+        }
+      }
+
+      function renderDashboardContent(data) {
         const previousInvite = state.data && state.data.invite ? state.data.invite : null;
         const previousInviteId = getInviteIdentifier(previousInvite);
         const previouslyAuthenticated = Boolean(
@@ -2448,7 +2478,12 @@ const state = {
         );
         if (price && (!courtesyAccess || Boolean(donor.subscriptionId))) {
           memberPlanEl.classList.remove('hidden');
-          memberPlanEl.innerHTML = `<span class="label">Monthly support</span><span>${price}</span>`;
+          const planLabel = document.createElement('span');
+          planLabel.className = 'label';
+          planLabel.textContent = 'Monthly support';
+          const planValue = document.createElement('span');
+          planValue.textContent = price;
+          memberPlanEl.replaceChildren(planLabel, planValue);
         } else {
           memberPlanEl.classList.add('hidden');
           memberPlanEl.innerHTML = '';
@@ -2828,7 +2863,10 @@ const state = {
 
         const identifier = donor.name || donor.email || donor.subscriptionId || '';
         if (identifier) {
-          document.title = `Plex Dashboard • ${identifier}`;
+          const serverLabel = window.MemberHubMediaServer
+            ? window.MemberHubMediaServer.label()
+            : 'Plex';
+          document.title = `${serverLabel} Dashboard • ${identifier}`;
         }
       }
 
@@ -2880,7 +2918,7 @@ const state = {
           const response = await sessionFetch('/api/customer/paypal-checkout', requestInit);
           let data;
           try {
-            data = await response.json();
+            data = await readJsonResponse(response);
           } catch (err) {
             data = {};
           }
@@ -2946,7 +2984,7 @@ const state = {
         }
         try {
           const response = await sessionFetch('/api/customer/session');
-          const payload = await response.json();
+          const payload = await readJsonResponse(response);
           updateSessionTokenFromResponse(payload);
           if (!response.ok) throw new Error(payload.error || 'Unable to load your dashboard. Try again.');
           renderDashboard(payload);
@@ -3026,7 +3064,7 @@ const state = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email: emailValue }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(
@@ -3105,7 +3143,7 @@ const state = {
                 confirmPassword,
               }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(
@@ -3208,7 +3246,7 @@ const state = {
             });
             let responseBody;
             try {
-              responseBody = await response.json();
+              responseBody = await readJsonResponse(response);
             } catch (err) {
               responseBody = {};
             }
@@ -3255,7 +3293,7 @@ const state = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ code }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to verify two-factor code.');
@@ -3287,7 +3325,7 @@ const state = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ recoveryCode }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to verify recovery code.');
@@ -3320,7 +3358,7 @@ const state = {
             const response = await sessionFetch('/api/customer/2fa/setup', {
               method: 'POST',
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to start 2FA setup.');
@@ -3358,7 +3396,7 @@ const state = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ code }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to enable 2FA.');
@@ -3393,7 +3431,7 @@ const state = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ currentPassword }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to regenerate recovery codes.');
@@ -3427,7 +3465,7 @@ const state = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ currentPassword }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(payload.error || 'Unable to disable 2FA.');
@@ -3476,7 +3514,7 @@ const state = {
               password,
             }),
           });
-          const payload = await response.json();
+          const payload = await readJsonResponse(response);
           updateSessionTokenFromResponse(payload);
           if (!response.ok) {
             throw new Error(payload.error || 'Unable to sign in');
@@ -3568,7 +3606,7 @@ const state = {
             });
             let payload;
             try {
-              payload = await response.json();
+              payload = await readJsonResponse(response);
             } catch (err) {
               payload = {};
             }
@@ -3643,7 +3681,7 @@ const state = {
               method: 'POST',
             });
             try {
-              responseData = await response.json();
+              responseData = await readJsonResponse(response);
             } catch (err) {
               responseData = {};
             }
@@ -3750,7 +3788,7 @@ const state = {
                 displayName: supportNameInput ? supportNameInput.value.trim() : '',
               }),
             });
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error(
@@ -3822,7 +3860,7 @@ const state = {
                 }),
               }
             );
-            const payload = await response.json();
+            const payload = await readJsonResponse(response);
             updateSessionTokenFromResponse(payload);
             if (!response.ok) {
               throw new Error((payload && payload.error) || 'Failed to send reply.');
@@ -3868,7 +3906,7 @@ const state = {
                 : '',
             }),
           });
-          const payload = await response.json();
+          const payload = await readJsonResponse(response);
           updateSessionTokenFromResponse(payload);
           if (!response.ok) {
             throw new Error(payload.error || 'Failed to update profile');
@@ -3914,7 +3952,7 @@ const state = {
                   : inviteNote.value.trim(),
             }),
           });
-          const payload = await response.json();
+          const payload = await readJsonResponse(response);
           responseData = payload;
           updateSessionTokenFromResponse(payload);
           if (!response.ok) {

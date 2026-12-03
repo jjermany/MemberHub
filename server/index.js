@@ -348,17 +348,31 @@ async function processAccessExpirations() {
           continue;
         }
 
-        await webhookRouter.revokeDonorAccess(donorForRevocation, {
-          context: isTrial ? 'trial-expiration' : 'scheduled-job',
-          reason: isTrial ? 'trial_expired' : 'access_expired',
-        });
-        setDonorAccessExpirationById(donor.id, null);
-        logEvent('donor.access.expiration.reached', {
-          donorId: donor.id,
-          subscriptionId: donor.subscriptionId,
-          status: statusForEvent,
-          source: 'scheduled-job',
-        });
+        const revocation = await webhookRouter.revokeDonorAccess(
+          donorForRevocation,
+          {
+            context: isTrial ? 'trial-expiration' : 'scheduled-job',
+            reason: isTrial ? 'trial_expired' : 'access_expired',
+          }
+        );
+        if (revocation && revocation.completed === false) {
+          // Keep the expiry so the next run retries the revocation.
+          logEvent('donor.access.revoke.retry_scheduled', {
+            donorId: donor.id,
+            subscriptionId: donor.subscriptionId,
+            status: statusForEvent,
+            source: 'scheduled-job',
+            error: revocation.error || '',
+          });
+        } else {
+          setDonorAccessExpirationById(donor.id, null);
+          logEvent('donor.access.expiration.reached', {
+            donorId: donor.id,
+            subscriptionId: donor.subscriptionId,
+            status: statusForEvent,
+            source: 'scheduled-job',
+          });
+        }
 
         if (isTrial) {
           try {

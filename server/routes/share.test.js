@@ -1728,3 +1728,75 @@ test('share routes handle donor and prospect flows', { concurrency: false }, asy
   });
 
 });
+
+test('donor share link cannot replace an existing password or email', { concurrency: false }, async () => {
+  resetDatabase();
+  const server = await startServer(createApp());
+  try {
+    const donor = createDonor({
+      email: 'owner@example.com',
+      name: 'Owner',
+      subscriptionId: 'I-OWNER1234',
+      status: 'active',
+      passwordHash: await hashPassword('OwnerPassword123!'),
+    });
+    const before = db.prepare('SELECT password_hash, email FROM donors WHERE id = ?').get(donor.id);
+    const shareLink = createOrUpdateShareLink({
+      donorId: donor.id,
+      token: 'forwarded-token',
+      sessionToken: 'forwarded-session',
+    });
+
+    const attempt = await requestJson(server, 'POST', `/share/${shareLink.token}/account`, {
+      headers: { Authorization: `Bearer ${shareLink.sessionToken}` },
+      body: {
+        email: 'attacker@example.com',
+        password: 'AttackerPass123!',
+        confirmPassword: 'AttackerPass123!',
+        sessionToken: shareLink.sessionToken,
+      },
+    });
+
+    assert.equal(attempt.status, 409);
+    assert.match(attempt.body.error, /already set up/);
+    const after = db.prepare('SELECT password_hash, email FROM donors WHERE id = ?').get(donor.id);
+    assert.deepEqual(after, before);
+  } finally {
+    await server.close();
+  }
+});
+
+test('prospect link cannot claim a passwordless account by typed email alone', { concurrency: false }, async () => {
+  resetDatabase();
+  const server = await startServer(createApp());
+  try {
+    const victim = createDonor({
+      email: 'victim@example.com',
+      subscriptionId: 'I-VICTIM123',
+      status: 'active',
+    });
+    const prospect = createProspect({ email: 'someone@example.com', name: 'Someone' });
+    const shareLink = createOrUpdateShareLink({
+      prospectId: prospect.id,
+      token: 'prospect-claim-token',
+      sessionToken: 'prospect-claim-session',
+    });
+
+    const attempt = await requestJson(server, 'POST', `/share/${shareLink.token}/account`, {
+      headers: { Authorization: `Bearer ${shareLink.sessionToken}` },
+      body: {
+        email: 'victim@example.com',
+        password: 'AttackerPass123!',
+        confirmPassword: 'AttackerPass123!',
+        sessionToken: shareLink.sessionToken,
+      },
+    });
+
+    assert.equal(attempt.status, 409);
+    assert.match(attempt.body.error, /Forgot password/);
+    const row = db.prepare('SELECT password_hash FROM donors WHERE id = ?').get(victim.id);
+    assert.equal(row.password_hash, null);
+  } finally {
+    await server.close();
+  }
+});

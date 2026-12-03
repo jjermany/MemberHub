@@ -165,6 +165,42 @@ async function fetchVerifiedPayPalSubscription(subscriptionId, { expectedEmail }
   };
 }
 
+const TERMINAL_STATUSES = new Set(['cancelled', 'suspended', 'expired']);
+
+function isTerminalStatus(status) {
+  return TERMINAL_STATUSES.has(String(status || '').toLowerCase());
+}
+
+/**
+ * When a refresh (rather than a webhook) is the first to see a subscription
+ * end, schedule access expiry so the expiration job revokes media-server
+ * access. Only a transition into a terminal status schedules it; a member who
+ * was already cancelled (and revoked) is left alone.
+ */
+function scheduleExpiryOnTermination(donor, subscriptionId, newStatus, subscription) {
+  if (!donor || !isTerminalStatus(newStatus) || isTerminalStatus(donor.status)) {
+    return null;
+  }
+  if (donor.accessExpiresAt) {
+    return null;
+  }
+  const billingInfo = (subscription && subscription.billing_info) || {};
+  let expiresAt = new Date().toISOString();
+  const paidThrough = billingInfo.next_billing_time
+    ? new Date(billingInfo.next_billing_time)
+    : null;
+  if (paidThrough && !Number.isNaN(paidThrough.getTime()) && paidThrough.getTime() > Date.now()) {
+    expiresAt = paidThrough.toISOString();
+  }
+  logger.info('Scheduling access expiry after subscription ended during refresh', {
+    donorId: donor.id,
+    subscriptionId,
+    status: newStatus,
+    accessExpiresAt: expiresAt,
+  });
+  return setDonorAccessExpirationBySubscription(subscriptionId, expiresAt);
+}
+
 function applyPayPalSubscriptionSnapshot(donor, snapshot) {
   if (!donor || !snapshot) {
     return donor;
@@ -178,6 +214,16 @@ function applyPayPalSubscriptionSnapshot(donor, snapshot) {
   );
 
   let updatedDonor = statusUpdated || donor;
+
+  const scheduled = scheduleExpiryOnTermination(
+    donor,
+    donor.subscriptionId,
+    snapshot.normalizedStatus,
+    snapshot.subscription
+  );
+  if (scheduled) {
+    updatedDonor = scheduled;
+  }
 
   if (snapshot.normalizedStatus === 'active') {
     const donorWithAccess = setDonorAccessExpirationBySubscription(
@@ -226,6 +272,16 @@ async function refreshPayPalSubscription(donor, { onError } = {}) {
     );
 
     let updatedDonor = statusUpdated || donor;
+
+    const scheduled = scheduleExpiryOnTermination(
+      donor,
+      subscriptionId,
+      normalizedStatus,
+      subscription
+    );
+    if (scheduled) {
+      updatedDonor = scheduled;
+    }
 
     if (normalizedStatus === 'active') {
       const donorWithAccess = setDonorAccessExpirationBySubscription(
