@@ -120,9 +120,9 @@ async function main() {
   const ttlSeconds = readNumberOption('--ttl', DEFAULT_TTL_SECONDS);
   const smokeOnly = process.argv.includes('--smoke');
   const shouldSeed = !process.argv.includes('--empty');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-live-test-'));
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-live-test-'));
   const tempDataDir = path.join(tempRoot, 'data');
-  const databaseFile = path.join(tempDataDir, 'plex-donate.sqlite');
+  const databaseFile = path.join(tempDataDir, 'member-hub.sqlite');
   const adminPassword = `Test-${crypto.randomBytes(12).toString('base64url')}`;
   const donorPassword = `Donor-${crypto.randomBytes(12).toString('base64url')}`;
 

@@ -113,6 +113,7 @@ const {
 
 const router = express.Router();
 
+// Named before the Member Hub rename; renaming it would sign everyone out.
 const SESSION_COOKIE_NAME = 'plex-donate.sid';
 const PENDING_CUSTOMER_LOGIN_TTL_MS = 10 * 60 * 1000;
 

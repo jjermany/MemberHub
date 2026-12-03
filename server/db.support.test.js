@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 
 if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-db-support-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-db-support-'));
   process.env.DATABASE_FILE = path.join(dir, 'database.sqlite');
 }
 

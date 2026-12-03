@@ -6,7 +6,7 @@ const path = require('path');
 
 if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
   const testDbDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'plex-donate-webhook-db-')
+    path.join(os.tmpdir(), 'member-hub-webhook-db-')
   );
   process.env.DATABASE_FILE = path.join(testDbDir, 'database.sqlite');
 }
@@ -66,7 +66,7 @@ test('cancelling a subscription sends a cancellation email', { concurrency: fals
     secure: false,
     user: '',
     pass: '',
-    from: 'Plex Donate <support@example.com>',
+    from: 'Member Hub <support@example.com>',
   };
   settingsStore.updateGroup('smtp', smtpConfig);
 
@@ -163,6 +163,80 @@ test('cancelling a subscription sends a cancellation email', { concurrency: fals
   } finally {
     await server.close();
   }
+});
+
+test('a courtesy member who cancels PayPal keeps access and gets a thank-you instead', { concurrency: false }, async (t) => {
+  resetDatabase();
+
+  const cancellationEmails = [];
+  const thankYouEmails = [];
+  const originalCancellation = emailService.sendCancellationEmail;
+  const originalThankYou = emailService.sendCourtesySupportEndedEmail;
+  emailService.sendCancellationEmail = async (details) => cancellationEmails.push(details);
+  emailService.sendCourtesySupportEndedEmail = async (details) => thankYouEmails.push(details);
+  t.after(() => {
+    emailService.sendCancellationEmail = originalCancellation;
+    emailService.sendCourtesySupportEndedEmail = originalThankYou;
+  });
+
+  const originalVerifySignature = paypalService.verifyWebhookSignature;
+  paypalService.verifyWebhookSignature = async () => ({ verified: true });
+  const originalRevoke = plexService.revokeUser;
+  let revokeCalls = 0;
+  plexService.revokeUser = async () => {
+    revokeCalls += 1;
+    return { success: true };
+  };
+  t.after(() => {
+    paypalService.verifyWebhookSignature = originalVerifySignature;
+    plexService.revokeUser = originalRevoke;
+  });
+
+  const donor = createDonor({
+    email: 'courtesy-cancel@example.com',
+    name: 'Courtesy Cancel',
+    subscriptionId: 'I-COURTESYCANCEL',
+    status: 'active',
+    plexAccountId: 'plex-courtesy',
+    courtesyAccess: true,
+  });
+
+  const app = express();
+  app.use('/', webhookRouter);
+  const server = await startServer(app);
+
+  const send = (eventType, status) =>
+    fetch(`${server.origin}/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: `EVT-${status}`,
+        event_type: eventType,
+        // A paid-through date in the past would revoke a normal member at once.
+        resource: {
+          id: 'I-COURTESYCANCEL',
+          status,
+          billing_info: { next_billing_time: '2020-01-01T00:00:00Z' },
+        },
+      }),
+    });
+
+  try {
+    assert.equal((await send('BILLING.SUBSCRIPTION.CANCELLED', 'CANCELLED')).status, 200);
+    // PayPal may follow up with an expiry for the same subscription.
+    assert.equal((await send('BILLING.SUBSCRIPTION.EXPIRED', 'EXPIRED')).status, 200);
+  } finally {
+    await server.close();
+  }
+
+  const updated = listDonorsWithDetails().find((entry) => entry.id === donor.id);
+  assert.equal(updated.courtesyAccess, true);
+  assert.equal(updated.accessExpiresAt, null);
+  assert.equal(revokeCalls, 0);
+  assert.equal(cancellationEmails.length, 0);
+  assert.equal(thankYouEmails.length, 1);
+  assert.equal(thankYouEmails[0].to, 'courtesy-cancel@example.com');
+  assert.equal(thankYouEmails[0].subscriptionId, 'I-COURTESYCANCEL');
 });
 
 test('capture payments are recorded for admin view', { concurrency: false }, async (t) => {

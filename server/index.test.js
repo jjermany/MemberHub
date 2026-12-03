@@ -8,7 +8,7 @@ const http = require('node:http');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-server-test-'));
+const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-server-test-'));
 process.env.DATABASE_FILE = path.join(tempDataDir, 'database.sqlite');
 
 const config = require('./config');

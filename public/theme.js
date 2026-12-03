@@ -1,7 +1,20 @@
 (() => {
   try {
+    // One-time move of preferences saved under the app's former name.
+    [
+      ['plexDonateTheme', 'memberHubTheme'],
+      ['plexDonateLastInviteId', 'memberHubLastInviteId'],
+      ['plexDonateAnnouncementDismissed', 'memberHubAnnouncementDismissed'],
+      ['plexDonateDashboardView', 'memberHubDashboardView'],
+    ].forEach(([legacyKey, key]) => {
+      const legacy = localStorage.getItem(legacyKey);
+      if (legacy !== null) {
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, legacy);
+        localStorage.removeItem(legacyKey);
+      }
+    });
     const root = document.documentElement;
-    const stored = localStorage.getItem('plexDonateTheme');
+    const stored = localStorage.getItem('memberHubTheme');
     const prefersDark =
       window.matchMedia &&
       window.matchMedia('(prefers-color-scheme: dark)').matches;

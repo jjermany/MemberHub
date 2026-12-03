@@ -78,7 +78,7 @@ Only the core application settings live in `.env` now:
 | `SESSION_SECRET` | (Optional) Override the generated admin session secret for the dashboard. |
 | `SESSION_COOKIE_SECURE` | Set to `true` to mark the admin session cookie as secure (requires HTTPS). Defaults to `false`. |
 | `ADMIN_USERNAME` | (Optional) Username for the admin dashboard. Defaults to `admin`. |
-| `DATABASE_FILE` | Location of the SQLite database file. |
+| `DATABASE_FILE` | Location of the SQLite database file. Defaults to `data/member-hub.db`; installs from before the Member Hub rename keep using their existing `data/plex-donate.db`. |
 | `UPS_WEBHOOK_TOKEN` | (Optional) Bearer token that enables the UPS automation webhook at `/api/automation/ups`. |
 | `TRUST_PROXY` | (Optional) How many reverse proxies sit in front of Member Hub, used to read the real client IP for rate limits. Defaults to `1`. Set `false` when clients connect directly, so they cannot spoof `X-Forwarded-For`. Also accepts Express values such as `loopback`. |
 | `ADMIN_SETUP_CODE` | (Optional) Pre-set the one-time code for first-run admin setup (at least 8 letters or digits). Without it, a random code is printed to the server log. |

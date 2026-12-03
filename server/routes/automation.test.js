@@ -6,7 +6,7 @@ const path = require('path');
 
 if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
   const testDbDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'plex-donate-automation-db-')
+    path.join(os.tmpdir(), 'member-hub-automation-db-')
   );
   process.env.DATABASE_FILE = path.join(testDbDir, 'database.sqlite');
 }
@@ -134,7 +134,7 @@ test('power_outage emails active and trial donors and persists outage state', { 
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
     supportNotificationEmail: 'owner@example.com',
   });
 
@@ -274,7 +274,7 @@ test('power_restored emails active and trial donors', { concurrency: false }, as
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
     supportNotificationEmail: 'owner@example.com',
   });
   createDonor({
@@ -439,7 +439,7 @@ test('shutdown_imminent emails active and trial donors and persists shutdown sta
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
     supportNotificationEmail: 'owner@example.com',
   });
   createDonor({
@@ -504,7 +504,7 @@ test('UPS automation deduplicates admin recipient when it matches a donor email'
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
     supportNotificationEmail: 'owner@example.com',
   });
 
@@ -553,7 +553,7 @@ test('repeated power_outage is deduped when already in outage state', { concurre
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
@@ -605,7 +605,7 @@ test('power_outage is deduped when shutdown is already the persisted state', { c
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
@@ -657,7 +657,7 @@ test('power_restored sends after shutdown state survives restart', { concurrency
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
     supportNotificationEmail: 'owner@example.com',
   });
 
@@ -718,7 +718,7 @@ test('repeated power_restored is deduped when already in normal state', { concur
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   let sendCount = 0;
@@ -760,7 +760,7 @@ test('repeated shutdown_imminent is deduped when already the latest accepted eve
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')

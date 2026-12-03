@@ -50,7 +50,7 @@
           const cleanup = (result) => {
             if (settled) return;
             settled = true;
-            if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(backdrop);
+            if (window.MemberHubA11y) window.MemberHubA11y.deactivateDialog(backdrop);
             backdrop.remove();
             resolve(result);
           };
@@ -61,12 +61,12 @@
             if (e.target === backdrop) cleanup(false);
           });
           backdrop.addEventListener('keydown', (e) => {
-            if (window.PlexDonateA11y) window.PlexDonateA11y.handleDialogKeydown(e, backdrop, () => cleanup(false));
+            if (window.MemberHubA11y) window.MemberHubA11y.handleDialogKeydown(e, backdrop, () => cleanup(false));
             else if (e.key === 'Escape') cleanup(false);
           });
 
           document.body.appendChild(backdrop);
-          if (window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(backdrop, backdrop.querySelector('.confirm-cancel'));
+          if (window.MemberHubA11y) window.MemberHubA11y.activateDialog(backdrop, backdrop.querySelector('.confirm-cancel'));
           else backdrop.querySelector('.confirm-cancel').focus();
         });
       }
@@ -118,7 +118,7 @@
           const cleanup = () => {
             if (settled) return;
             settled = true;
-            if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(backdrop);
+            if (window.MemberHubA11y) window.MemberHubA11y.deactivateDialog(backdrop);
             backdrop.remove();
             resolve(true);
           };
@@ -128,13 +128,13 @@
             if (e.target === backdrop) cleanup();
           });
           backdrop.addEventListener('keydown', (e) => {
-            if (window.PlexDonateA11y) window.PlexDonateA11y.handleDialogKeydown(e, backdrop, cleanup);
+            if (window.MemberHubA11y) window.MemberHubA11y.handleDialogKeydown(e, backdrop, cleanup);
             else if (e.key === 'Escape') cleanup();
             if (e.key === 'Enter') cleanup();
           });
 
           document.body.appendChild(backdrop);
-          if (window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(backdrop, backdrop.querySelector('.notice-close'));
+          if (window.MemberHubA11y) window.MemberHubA11y.activateDialog(backdrop, backdrop.querySelector('.notice-close'));
           else backdrop.querySelector('.notice-close').focus();
         });
       }
@@ -340,7 +340,7 @@
       const themeToggleButton = document.getElementById('theme-toggle');
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       const rootElement = document.documentElement;
-      const THEME_STORAGE_KEY = 'plexDonateTheme';
+      const THEME_STORAGE_KEY = 'memberHubTheme';
       const dashboardLegend = document.querySelector('[data-dashboard-legend]');
       const dashboardLegendButtons = dashboardLegend
         ? Array.from(dashboardLegend.querySelectorAll('[data-dashboard-target]'))
@@ -405,7 +405,7 @@
       const dashboardViewContainers = Array.from(
         document.querySelectorAll('[data-dashboard-view]')
       );
-      const DASHBOARD_VIEW_STORAGE_KEY = 'plexDonateDashboardView';
+      const DASHBOARD_VIEW_STORAGE_KEY = 'memberHubDashboardView';
       const DASHBOARD_VIEW_HASH_PREFIX = 'view-';
       const DASHBOARD_VIEW_DEFAULT = 'overview';
       const DASHBOARD_VIEW_ORDER = [
@@ -3375,8 +3375,8 @@
           prospectShareForm &&
           (prospectShareForm.querySelector('[name="email"]') ||
             prospectShareForm.querySelector('button[type="submit"]'));
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.activateDialog(
+        if (window.MemberHubA11y) {
+          window.MemberHubA11y.activateDialog(
             prospectShareModal,
             preferredFocusTarget
           );
@@ -3391,8 +3391,8 @@
         }
         prospectShareModal.hidden = true;
         document.body.style.overflow = '';
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.deactivateDialog(prospectShareModal);
+        if (window.MemberHubA11y) {
+          window.MemberHubA11y.deactivateDialog(prospectShareModal);
         } else if (lastProspectShareTrigger && typeof lastProspectShareTrigger.focus === 'function') {
           lastProspectShareTrigger.focus();
         }
@@ -3646,8 +3646,8 @@
         if (!plexImportModal || plexImportModal.hidden) return;
         plexImportModal.hidden = true;
         document.body.style.overflow = '';
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.deactivateDialog(plexImportModal);
+        if (window.MemberHubA11y) {
+          window.MemberHubA11y.deactivateDialog(plexImportModal);
         }
       }
 
@@ -3712,8 +3712,8 @@
         if (!plexImportModal || !state.authenticated) return;
         plexImportModal.hidden = false;
         document.body.style.overflow = 'hidden';
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.activateDialog(plexImportModal, plexImportRefresh);
+        if (window.MemberHubA11y) {
+          window.MemberHubA11y.activateDialog(plexImportModal, plexImportRefresh);
         }
         await refreshPlexImportCandidates();
       }
@@ -4452,10 +4452,10 @@
         document.body.style.overflow = 'hidden';
         if (
           wasHidden &&
-          window.PlexDonateA11y &&
-          typeof window.PlexDonateA11y.activateDialog === 'function'
+          window.MemberHubA11y &&
+          typeof window.MemberHubA11y.activateDialog === 'function'
         ) {
-          window.PlexDonateA11y.activateDialog(
+          window.MemberHubA11y.activateDialog(
             donorDetailModal,
             donorDetailClose || donorDetail
           );
@@ -4496,10 +4496,10 @@
             });
         }
         if (
-          window.PlexDonateA11y &&
-          typeof window.PlexDonateA11y.deactivateDialog === 'function'
+          window.MemberHubA11y &&
+          typeof window.MemberHubA11y.deactivateDialog === 'function'
         ) {
-          window.PlexDonateA11y.deactivateDialog(donorDetailModal);
+          window.MemberHubA11y.deactivateDialog(donorDetailModal);
         }
         if (!preserveSelection && donorIdToRestore) {
           const returnCard = document.querySelector(
@@ -4759,6 +4759,52 @@
         return status === 'trial' || status === 'trial_expired';
       }
 
+      // Subscriptions PayPal still bills: one on record that has not ended.
+      function donorHasBillingSubscription(donor) {
+        if (!donor || !donor.subscriptionId) return false;
+        const status = String(donor.status || '').trim().toLowerCase();
+        return !['cancelled', 'canceled', 'expired', 'suspended'].includes(status);
+      }
+
+      async function toggleCourtesyAccess(button, donorId) {
+        const currentlyEnabled = button.dataset.enabled === 'true';
+        const donor = (Array.isArray(state.donors) ? state.donors : []).find(
+          (item) => String(item.id) === String(donorId)
+        );
+        if (currentlyEnabled) {
+          const confirmed = await showConfirmModal(
+            'Remove courtesy access',
+            `This removes courtesy privileges and referral access. Members with paid or trial access keep their ${serverName()} access. Anyone else loses it after 24 hours.`
+          );
+          if (!confirmed) {
+            button.disabled = false;
+            return;
+          }
+        } else if (donorHasBillingSubscription(donor)) {
+          const confirmed = await showConfirmModal(
+            'Member is still billed through PayPal',
+            'Granting courtesy access does not cancel their PayPal subscription, so PayPal keeps billing them. We will email them that their access is now complimentary and that they can cancel PayPal anytime without losing it.',
+            { confirmLabel: 'Grant courtesy access', tone: 'primary' }
+          );
+          if (!confirmed) {
+            button.disabled = false;
+            return;
+          }
+        }
+        const response = await api(`/api/admin/subscribers/${donorId}/courtesy-access`, {
+          method: 'PATCH',
+          body: { courtesyAccess: !currentlyEnabled },
+        });
+        mergeDonorIntoState(response && response.donor);
+        const message = (response && response.message) || 'Courtesy access updated.';
+        const emailWarning = response && response.emailWarning;
+        showDashboardToast(
+          emailWarning ? `${message} ${emailWarning}` : message,
+          emailWarning ? 'error' : 'success',
+          emailWarning ? 7000 : 4000
+        );
+      }
+
       function mergeDonorIntoState(updatedDonor) {
         if (!updatedDonor) {
           return false;
@@ -4878,7 +4924,7 @@
         courtesyBtn.dataset.donorId = donor.id;
         courtesyBtn.dataset.enabled = donor.courtesyAccess ? 'true' : 'false';
         courtesyBtn.title = donor.courtesyAccess
-          ? `Remove ${getBrandName()} courtesy privileges without revoking the ${serverName()} share`
+          ? `Remove ${getBrandName()} courtesy privileges. Members without paid access lose ${serverName()} access after 24 hours`
           : 'Grant admin-managed courtesy access and referral privileges';
         appendAction(
           'account',
@@ -6532,8 +6578,8 @@
           if (event.target === plexImportModal) closePlexImportModal();
         });
         plexImportModal.addEventListener('keydown', (event) => {
-          if (window.PlexDonateA11y) {
-            window.PlexDonateA11y.handleDialogKeydown(
+          if (window.MemberHubA11y) {
+            window.MemberHubA11y.handleDialogKeydown(
               event,
               plexImportModal,
               closePlexImportModal
@@ -6557,8 +6603,8 @@
           }
         });
         prospectShareModal.addEventListener('keydown', (event) => {
-          if (window.PlexDonateA11y) {
-            window.PlexDonateA11y.handleDialogKeydown(
+          if (window.MemberHubA11y) {
+            window.MemberHubA11y.handleDialogKeydown(
               event,
               prospectShareModal,
               closeProspectShareModal
@@ -7015,7 +7061,7 @@
           const cleanup = (result) => {
             if (settled) return;
             settled = true;
-            if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(backdrop);
+            if (window.MemberHubA11y) window.MemberHubA11y.deactivateDialog(backdrop);
             backdrop.remove();
             resolve(result);
           };
@@ -7050,14 +7096,14 @@
             if (e.target === backdrop) cleanup(null);
           });
           backdrop.addEventListener('keydown', (e) => {
-            if (window.PlexDonateA11y) window.PlexDonateA11y.handleDialogKeydown(e, backdrop, () => cleanup(null));
+            if (window.MemberHubA11y) window.MemberHubA11y.handleDialogKeydown(e, backdrop, () => cleanup(null));
             else if (e.key === 'Escape') cleanup(null);
           });
 
           updateButton();
           document.body.appendChild(backdrop);
           const focusTarget = backdrop.querySelector('.confirm-cancel');
-          if (window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(backdrop, focusTarget);
+          if (window.MemberHubA11y) window.MemberHubA11y.activateDialog(backdrop, focusTarget);
           else focusTarget.focus();
         });
       }
@@ -7444,30 +7490,8 @@
                     : 'Setup link copied to clipboard.'
               );
             } else if (action === 'courtesy-access') {
-              const currentlyEnabled = button.dataset.enabled === 'true';
-              if (
-                currentlyEnabled &&
-                !(await showConfirmModal(
-                  'Remove courtesy access',
-                  `This removes courtesy privileges and referral access. It will not remove the member from ${serverName()}.`
-                ))
-              ) {
-                button.disabled = false;
-                return;
-              }
               requiresReload = false;
-              const response = await api(
-                `/api/admin/subscribers/${donorId}/courtesy-access`,
-                {
-                  method: 'PATCH',
-                  body: { courtesyAccess: !currentlyEnabled },
-                }
-              );
-              mergeDonorIntoState(response && response.donor);
-              showDashboardToast(
-                (response && response.message) || 'Courtesy access updated.',
-                'success'
-              );
+              await toggleCourtesyAccess(button, donorId);
             } else if (action === 'refresh') {
               requiresReload = false;
               const response = await api(`/api/admin/subscribers/${donorId}/refresh`, {
@@ -7780,9 +7804,9 @@
       detailDesktop.addEventListener('change', () => {
         document.querySelectorAll('.donor-card').forEach(card => card.setAttribute('aria-haspopup', detailDesktop.matches ? 'false' : 'dialog'));
         if (!donorDetailModal || donorDetailModal.hidden) return;
-        if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(donorDetailModal);
+        if (window.MemberHubA11y) window.MemberHubA11y.deactivateDialog(donorDetailModal);
         syncDonorDetailMode();
-        if (!detailDesktop.matches && window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(donorDetailModal, donorDetailClose);
+        if (!detailDesktop.matches && window.MemberHubA11y) window.MemberHubA11y.activateDialog(donorDetailModal, donorDetailClose);
       });
 
       function changeSubscriberPage(page) {
@@ -7876,30 +7900,8 @@
                     : 'Setup link copied to clipboard.'
               );
             } else if (action === 'courtesy-access') {
-              const currentlyEnabled = button.dataset.enabled === 'true';
-              if (
-                currentlyEnabled &&
-                !(await showConfirmModal(
-                  'Remove courtesy access',
-                  `This removes courtesy privileges and referral access. It will not remove the member from ${serverName()}.`
-                ))
-              ) {
-                button.disabled = false;
-                return;
-              }
               requiresReload = false;
-              const response = await api(
-                `/api/admin/subscribers/${donorId}/courtesy-access`,
-                {
-                  method: 'PATCH',
-                  body: { courtesyAccess: !currentlyEnabled },
-                }
-              );
-              mergeDonorIntoState(response && response.donor);
-              showDashboardToast(
-                (response && response.message) || 'Courtesy access updated.',
-                'success'
-              );
+              await toggleCourtesyAccess(button, donorId);
             } else if (action === 'refresh') {
               requiresReload = false;
               const response = await api(`/api/admin/subscribers/${donorId}/refresh`, {
@@ -8054,10 +8056,10 @@
             return;
           }
           if (
-            window.PlexDonateA11y &&
-            typeof window.PlexDonateA11y.handleDialogKeydown === 'function'
+            window.MemberHubA11y &&
+            typeof window.MemberHubA11y.handleDialogKeydown === 'function'
           ) {
-            window.PlexDonateA11y.handleDialogKeydown(
+            window.MemberHubA11y.handleDialogKeydown(
               event,
               donorDetailModal,
               closeDonorDetailModal

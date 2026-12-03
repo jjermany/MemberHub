@@ -54,7 +54,7 @@ const state = {
       let supportPanelOpen = true;
       let supportLoading = false;
       let supportThreadsRequest = null;
-      const INVITE_SEEN_KEY = 'plexDonateLastInviteId';
+      const INVITE_SEEN_KEY = 'memberHubLastInviteId';
       try {
         state.lastInviteId = window.sessionStorage.getItem(INVITE_SEEN_KEY);
       } catch (err) {
@@ -234,7 +234,7 @@ const state = {
       const themeToggleButton = document.getElementById('theme-toggle');
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       const rootElement = document.documentElement;
-      const THEME_STORAGE_KEY = 'plexDonateTheme';
+      const THEME_STORAGE_KEY = 'memberHubTheme';
       const defaultSubscriptionButtonLabel = subscriptionButton
         ? subscriptionButton.textContent
         : 'Start subscription';
@@ -359,7 +359,7 @@ const state = {
         danger: 'Alert',
         neutral: 'Update',
       };
-      const ANNOUNCEMENT_DISMISSAL_KEY = 'plexDonateAnnouncementDismissed';
+      const ANNOUNCEMENT_DISMISSAL_KEY = 'memberHubAnnouncementDismissed';
       let dismissedAnnouncementFingerprint = null;
 
       try {
@@ -788,8 +788,8 @@ const state = {
           inviteModalMessage.textContent = message;
         }
         setElementVisibility(inviteModal, true);
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.activateDialog(inviteModal, inviteModalOk);
+        if (window.MemberHubA11y) {
+          window.MemberHubA11y.activateDialog(inviteModal, inviteModalOk);
         } else if (inviteModalOk) {
           window.requestAnimationFrame(() => inviteModalOk.focus());
         }
@@ -803,8 +803,8 @@ const state = {
           return;
         }
         setElementVisibility(inviteModal, false);
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.deactivateDialog(inviteModal);
+        if (window.MemberHubA11y) {
+          window.MemberHubA11y.deactivateDialog(inviteModal);
         }
       }
 
@@ -2635,8 +2635,9 @@ const state = {
             stepSubscriptionNote.textContent =
               'Choose your libraries first. Your invite is created as soon as you do.';
           } else if (courtesyAccess) {
-            stepSubscriptionNote.textContent =
-              'Complimentary access is active. No subscription or payment is required.';
+            stepSubscriptionNote.textContent = courtesyStillBilled(donor)
+              ? 'Complimentary access is active. Your optional PayPal support is still running and you can cancel it anytime without losing access.'
+              : 'Complimentary access is active. No subscription or payment is required.';
           } else if (isTrial) {
             if (trialCountdown) {
               stepSubscriptionNote.textContent =
@@ -2669,6 +2670,13 @@ const state = {
               ? 'Once setup is complete, use the dashboard for Plex status, referrals, support, and recovery.'
               : 'Once access is active, use the dashboard for Plex status, billing, referrals, and recovery.';
         }
+      }
+
+      // A courtesy member whose PayPal subscription is still billing them.
+      function courtesyStillBilled(donor) {
+        if (!donor || !donor.courtesyAccess || !donor.subscriptionId) return false;
+        const status = String(donor.status || '').trim().toLowerCase();
+        return !['cancelled', 'canceled', 'expired', 'suspended'].includes(status);
       }
 
       function renderDashboard(data) {
@@ -3162,7 +3170,9 @@ const state = {
         }
         if (accessOptionsDescription) {
           accessOptionsDescription.textContent = courtesyAccess
-            ? 'Your complimentary access is fully active. If you would like to help with monthly server costs, optional PayPal support is available below—there is no obligation.'
+            ? courtesyStillBilled(donor)
+              ? 'Your complimentary access is fully active. Your PayPal subscription is still running as optional support. You can cancel it anytime in PayPal and keep your access.'
+              : 'Your complimentary access is fully active. If you would like to help with monthly server costs, optional PayPal support is available below—there is no obligation.'
             : 'Start watching for 7 days with no payment information required. PayPal checkout is only needed if you decide to keep access after the trial.';
         }
 
@@ -3962,8 +3972,8 @@ const state = {
 
       if (inviteModal) {
         inviteModal.addEventListener('keydown', (event) => {
-          if (window.PlexDonateA11y) {
-            window.PlexDonateA11y.handleDialogKeydown(
+          if (window.MemberHubA11y) {
+            window.MemberHubA11y.handleDialogKeydown(
               event,
               inviteModal,
               closeInviteModal

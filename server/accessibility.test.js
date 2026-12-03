@@ -114,7 +114,7 @@ test('dialogs and dynamic status regions have reusable keyboard and live-region 
   const shareHtml = readPublic('share.html');
 
   [adminHtml, dashboardHtml, shareHtml].forEach((html) => {
-    assert.match(html, /\/accessibility\.js\?v=prevent-focus-scroll-20260729/);
+    assert.match(html, /\/accessibility\.js\?v=member-hub-20261203/);
   });
 
   [adminHtml, dashboardHtml].forEach((html) => {
@@ -132,13 +132,13 @@ test('dialogs and dynamic status regions have reusable keyboard and live-region 
   assert.match(accessibilityJs, /aria-live/);
   assert.match(accessibilityJs, /aria-atomic/);
   assert.match(accessibilityJs, /focus\(\{ preventScroll: true \}\)/);
-  assert.match(adminJs, /PlexDonateA11y\.handleDialogKeydown/);
+  assert.match(adminJs, /MemberHubA11y\.handleDialogKeydown/);
   assert.match(adminJs, /classList\.add\('donor-detail-modal-open'\)/);
   assert.match(adminJs, /classList\.remove\('donor-detail-modal-open'\)/);
   assert.match(adminCss, /html\.donor-detail-modal-open body/);
   assert.match(adminCss, /-webkit-overflow-scrolling:\s*touch/);
   assert.match(adminHtml, /\/admin\.js\?v=[a-z0-9-]+/);
-  assert.match(dashboardJs, /PlexDonateA11y\.handleDialogKeydown/);
+  assert.match(dashboardJs, /MemberHubA11y\.handleDialogKeydown/);
   assert.match(adminJs, /\['ArrowDown', 'ArrowUp', 'Home', 'End'\]/);
 });
 

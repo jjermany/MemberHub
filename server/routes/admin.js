@@ -36,6 +36,8 @@ const {
   createDonor,
   getDonorByEmailAddress,
   setDonorCourtesyAccess,
+  setDonorAccessExpirationById,
+  setDonorStatusById,
 } = require('../db');
 const { requireAdmin } = require('../middleware/auth');
 const paypalService = require('../services/paypal');
@@ -76,6 +78,11 @@ const { getInviteEmailDiagnostics } = require('../utils/validation');
 const { resolvePublicBaseUrl } = require('../utils/public-base-url');
 const { getBranding } = require('../utils/branding');
 const {
+  COURTESY_REMOVAL_GRACE_HOURS,
+  hasBillingSubscription,
+  planCourtesyRemoval,
+} = require('../utils/courtesy');
+const {
   hasAccessEntitlement,
 } = require('../utils/donor-entitlements');
 const {
@@ -84,6 +91,7 @@ const {
   normalizeBase32,
   verifyTotp,
 } = require('../utils/totp');
+// Named before the Member Hub rename; renaming it would sign everyone out.
 const SESSION_COOKIE_NAME = 'plex-donate.sid';
 const PENDING_ADMIN_LOGIN_TTL_MS = 10 * 60 * 1000;
 const TESTABLE_SETTINGS_GROUPS = new Set(['app', 'paypal', 'smtp', 'plex', 'silo']);
@@ -1289,20 +1297,84 @@ router.patch(
       });
     }
 
-    const updated = setDonorCourtesyAccess(donorId, req.body.courtesyAccess);
+    const granting = req.body.courtesyAccess;
+    const wasCourtesy = Boolean(donor.courtesyAccess);
+    let updated = setDonorCourtesyAccess(donorId, granting);
     logEvent('donor.courtesy_access.updated', {
       donorId,
       courtesyAccess: updated.courtesyAccess,
-      previousCourtesyAccess: Boolean(donor.courtesyAccess),
+      previousCourtesyAccess: wasCourtesy,
     });
+
+    const serverLabel = settingsStore.getMediaServerInfo().label || 'Plex';
+    let message;
+    let emailWarning = '';
+
+    if (granting) {
+      // Courtesy access never expires: drop any pending end date.
+      if (updated.accessExpiresAt) {
+        updated = setDonorAccessExpirationById(donorId, null) || updated;
+      }
+      const stillBilling = hasBillingSubscription(updated);
+      message = stillBilling
+        ? 'Courtesy access granted. Their PayPal subscription is still active and will keep billing until they or you cancel it.'
+        : 'Courtesy access granted. This member can use access and referral features without a paid subscription.';
+
+      if (!wasCourtesy && updated.email) {
+        try {
+          await emailService.sendCourtesyAccessGrantedEmail({
+            to: updated.email,
+            name: updated.name,
+            hasActiveSubscription: stillBilling,
+            subscriptionId: updated.subscriptionId,
+          });
+          logEvent('donor.courtesy_access.grant_email.sent', {
+            donorId,
+            hasActiveSubscription: stillBilling,
+          });
+          message += ' The member was emailed.';
+        } catch (err) {
+          logger.warn('Failed to send courtesy access email', err && err.message);
+          logEvent('donor.courtesy_access.grant_email.failed', {
+            donorId,
+            error: err && err.message,
+          });
+          emailWarning = 'The notification email could not be sent.';
+        }
+      }
+    } else {
+      const plan = wasCourtesy ? planCourtesyRemoval(updated) : { action: 'keep' };
+      if (plan.action === 'grace') {
+        if (plan.status) {
+          updated = setDonorStatusById(donorId, plan.status) || updated;
+        }
+        updated = setDonorAccessExpirationById(donorId, plan.accessExpiresAt) || updated;
+        logEvent('donor.courtesy_access.removal_grace_scheduled', {
+          donorId,
+          accessExpiresAt: updated.accessExpiresAt,
+          status: updated.status,
+        });
+        const expiresAtMs = Date.parse(plan.accessExpiresAt);
+        const endsIn =
+          expiresAtMs - Date.now() > (COURTESY_REMOVAL_GRACE_HOURS + 1) * 60 * 60 * 1000
+            ? `on ${new Date(expiresAtMs).toLocaleDateString('en-US', {
+                month: 'long',
+                day: 'numeric',
+                year: 'numeric',
+              })}, when their paid time runs out`
+            : `in ${COURTESY_REMOVAL_GRACE_HOURS} hours`;
+        message = `Courtesy access removed. They have no paid access, so their ${serverLabel} access ends ${endsIn}.`;
+      } else {
+        message = `Courtesy access removed. Their ${serverLabel} access is unchanged.`;
+      }
+    }
 
     const { donors, plexContext } = await buildDonorListWithPlex();
     return res.json({
       success: true,
       donor: donors.find((entry) => entry.id === donorId) || updated,
-      message: updated.courtesyAccess
-        ? 'Courtesy access granted. This member can use access and referral features without a paid subscription.'
-        : 'Courtesy access removed. Plex access was not revoked.',
+      message,
+      emailWarning,
       plex: {
         configured: plexContext.configured,
         error: plexContext.error,
