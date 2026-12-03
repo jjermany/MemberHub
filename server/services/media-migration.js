@@ -8,12 +8,17 @@
  * alone: the admin removes it when they are ready, and cancellations keep
  * revoking it there (see revokeOnInactiveProvider in routes/webhook.js).
  *
+ * Each member's library picks travel with them, matched by library title
+ * (see member-libraries.mapPicks); members with nothing that matches get the
+ * target's defaults.
+ *
  * The target server's own member and pending-invite lists are the source of
  * truth for "already there", so re-running a move is safe: members who
  * already have access or a pending invite are skipped.
  */
 
 const mediaServer = require('./media-server');
+const memberLibraries = require('./member-libraries');
 const settingsStore = require('../state/settings');
 const logger = require('../utils/logger');
 const { hasAccessEntitlement } = require('../utils/donor-entitlements');
@@ -95,14 +100,34 @@ async function previewMove(target) {
   };
 }
 
+function otherProvider(id) {
+  return id === 'silo' ? 'plex' : 'silo';
+}
+
 /** Invites one member on the target. Returns 'invited' or 'reactivated'. */
 async function inviteDonor(donor, { id, label, provider }) {
+  const sourceId = otherProvider(id);
+  const mapped = memberLibraries.mapPicks(donor, sourceId, id);
+  const libraryFields = mapped.length
+    ? { librarySectionIds: mapped, libraryIds: mapped }
+    : await memberLibraries.inviteLibraryFields(donor, id);
+
   // Providers ignore arguments they do not use (Silo has no invitedId).
   const created = await provider.createInvite({
     email: donor.email,
     friendlyName: donor.name || donor.email,
     invitedId: donor.plexAccountId || undefined,
+    ...libraryFields,
   });
+
+  if (mapped.length) {
+    // Keep the original choice date so moved members are not asked again.
+    const sourceSelection = donor.librarySelection || {};
+    memberLibraries.saveMemberPicks(donor, id, mapped, {
+      byAdmin: true,
+      chosenAt: sourceSelection.chosenAt && sourceSelection.chosenAt[sourceId],
+    });
+  }
 
   if (created && created.existingAccount) {
     // Silo already had an account for this email; it was re-enabled if needed.
@@ -142,6 +167,9 @@ async function runMove(target) {
   try {
     const planned = await planMove(target);
     const { id, label, plan } = planned;
+    // Both catalogs are needed to match picks by title.
+    await memberLibraries.ensureCatalog(id);
+    await memberLibraries.ensureCatalog(otherProvider(id));
 
     // Switch first, so invite emails and the member portal name the new server.
     const switched = settingsStore.getMediaServerSettings().provider !== id;
