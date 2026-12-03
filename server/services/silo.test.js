@@ -45,7 +45,6 @@ beforeEach(() => {
     apiKey: 'sa_test',
     libraryIds: '1, 2',
     revokeMode: 'disable',
-    inviteDelivery: 'memberhub',
   });
   settingsStore.updateGroup('mediaServer', { provider: 'plex' });
 });
@@ -55,12 +54,10 @@ test('silo settings normalize URL, library ids and enum values', () => {
     baseUrl: 'https://silo.example.com///',
     libraryIds: ' 3 ,, 4 ',
     revokeMode: 'nuke',
-    inviteDelivery: 'carrier-pigeon',
   });
   assert.equal(normalized.baseUrl, 'https://silo.example.com');
   assert.equal(normalized.libraryIds, '3,4');
   assert.equal(normalized.revokeMode, 'disable');
-  assert.equal(normalized.inviteDelivery, 'memberhub');
   assert.equal(settingsStore.updateGroup('mediaServer', { provider: 'emby' }).provider, 'plex');
 });
 

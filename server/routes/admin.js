@@ -44,6 +44,8 @@ const plexService = require('../services/media-server');
 const plexProvider = require('../services/plex');
 const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
+const mediaMigration = require('../services/media-migration');
+const { emailInviteLink } = require('../utils/invite-email');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
 const {
@@ -2221,6 +2223,49 @@ router.post(
   })
 );
 
+function sendMoveError(res, err) {
+  const status = err && Number.isInteger(err.statusCode) ? err.statusCode : 500;
+  if (status >= 500 && status !== 502) {
+    logger.error('Member move failed', err && err.message);
+  }
+  return res.status(status).json({
+    error: (err && err.message) || 'Failed to move members',
+    csrfToken: res.locals.csrfToken,
+  });
+}
+
+// Preview who a move would invite, without changing anything.
+router.get(
+  '/media-server/move',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    try {
+      const preview = await mediaMigration.previewMove(req.query.target);
+      return res.json({ ...preview, csrfToken: res.locals.csrfToken });
+    } catch (err) {
+      return sendMoveError(res, err);
+    }
+  })
+);
+
+// Make the target server active and invite members who are not on it yet.
+router.post(
+  '/media-server/move',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    try {
+      const summary = await mediaMigration.runMove(req.body && req.body.target);
+      return res.json({
+        summary,
+        mediaServer: plexService.getProviderInfo(),
+        csrfToken: res.locals.csrfToken,
+      });
+    } catch (err) {
+      return sendMoveError(res, err);
+    }
+  })
+);
+
 router.post(
   '/subscribers/:id/invite',
   requireAdmin,
@@ -2337,6 +2382,22 @@ router.post(
       createdBy: 'admin',
     });
 
+    const serverLabel = plexService.getProviderInfo().label;
+    let inviteEmailError = null;
+    if (
+      !plexService.sendsOwnInviteEmail() &&
+      !(plexInvite && plexInvite.existingAccount) &&
+      inviteRecord.inviteUrl
+    ) {
+      inviteEmailError = await emailInviteLink(donor, inviteRecord);
+      if (inviteEmailError) {
+        logger.warn(`Failed to email ${serverLabel} invite link`, {
+          donorId: donor.id,
+          error: inviteEmailError,
+        });
+      }
+    }
+
     logEvent('plex.invite.admin_sent', {
       donorId: donor.id,
       inviteId: inviteRecord.id,
@@ -2356,7 +2417,9 @@ router.post(
     res.json({
       invite: inviteRecord,
       donor: annotatedDonor,
-      message: `Plex invite created for ${donor.email}.`,
+      message: inviteEmailError
+        ? `${serverLabel} invite created for ${donor.email}, but the email could not be sent: ${inviteEmailError}`
+        : `${serverLabel} invite created for ${donor.email}.`,
       plex: {
         configured: refreshedPlexContext.configured,
         error: refreshedPlexContext.error,

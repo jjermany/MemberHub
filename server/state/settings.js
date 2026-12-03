@@ -67,7 +67,6 @@ const DEFAULT_SETTINGS = {
     apiKey: '',
     libraryIds: '',
     revokeMode: 'disable',
-    inviteDelivery: 'memberhub',
   },
   health: {
     appStatus: 'untested',
@@ -241,8 +240,6 @@ function normalizeGroup(name, values = {}, baseValues) {
   if (name === 'silo') {
     normalized.baseUrl = String(normalized.baseUrl || '').trim().replace(/\/+$/, '');
     normalized.revokeMode = normalized.revokeMode === 'delete' ? 'delete' : 'disable';
-    normalized.inviteDelivery =
-      normalized.inviteDelivery === 'silo' ? 'silo' : 'memberhub';
     normalized.libraryIds = String(normalized.libraryIds || '')
       .split(',')
       .map((id) => id.trim())

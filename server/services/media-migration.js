@@ -1,0 +1,206 @@
+'use strict';
+
+/**
+ * Moves members between media servers (Plex ⇄ Silo).
+ *
+ * A move makes the target server active, then invites every member entitled
+ * to access who is not already on it. Access on the previous server is left
+ * alone: the admin removes it when they are ready, and cancellations keep
+ * revoking it there (see revokeOnInactiveProvider in routes/webhook.js).
+ *
+ * The target server's own member and pending-invite lists are the source of
+ * truth for "already there", so re-running a move is safe: members who
+ * already have access or a pending invite are skipped.
+ */
+
+const mediaServer = require('./media-server');
+const settingsStore = require('../state/settings');
+const logger = require('../utils/logger');
+const { hasAccessEntitlement } = require('../utils/donor-entitlements');
+const { annotateDonorWithPlex, loadPlexContext } = require('../utils/plex');
+const { emailInviteLink } = require('../utils/invite-email');
+const { listDonorsWithDetails, createInvite: createInviteRecord, logEvent } = require('../db');
+
+let moveInProgress = false;
+
+function httpError(statusCode, message) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+/**
+ * Sorts entitled members by their state on the target server. Throws (400 or
+ * 502) when the target is unknown, not configured or cannot be read, so
+ * nothing is changed in that case.
+ */
+async function planMove(target) {
+  const id = String(target || '').trim().toLowerCase();
+  const provider = mediaServer.getProviderById(id);
+  if (!provider) {
+    throw httpError(400, 'Choose plex or silo as the server to move members to.');
+  }
+  const { label } = settingsStore.MEDIA_SERVER_PROVIDERS[id];
+  if (!provider.isConfigured()) {
+    throw httpError(400, `Configure and test ${label} under Integrations before moving members to it.`);
+  }
+
+  const context = await loadPlexContext({ logContext: `move to ${label}`, provider });
+  if (!context.configured || context.error) {
+    throw httpError(
+      502,
+      `Could not read ${label} members: ${context.error || 'server unavailable'}. Nothing was changed.`
+    );
+  }
+
+  const plan = { toInvite: [], alreadyThere: [], pending: [], missingEmail: [] };
+  listDonorsWithDetails()
+    .filter((donor) => hasAccessEntitlement(donor))
+    .forEach((donor) => {
+      if (!donor.email) {
+        plan.missingEmail.push(donor);
+        return;
+      }
+      // Invites recorded in Member Hub may belong to the other server, so only
+      // the target's live state decides who is already there.
+      const annotated = annotateDonorWithPlex({ ...donor, invites: [] }, context);
+      if (annotated.plexShared) {
+        plan.alreadyThere.push(donor);
+      } else if (annotated.plexPending) {
+        plan.pending.push(donor);
+      } else {
+        plan.toInvite.push(donor);
+      }
+    });
+
+  return { id, label, provider, plan };
+}
+
+function countPlan(plan) {
+  return {
+    toInvite: plan.toInvite.length,
+    alreadyThere: plan.alreadyThere.length,
+    pending: plan.pending.length,
+    missingEmail: plan.missingEmail.length,
+  };
+}
+
+async function previewMove(target) {
+  const { id, label, plan } = await planMove(target);
+  return {
+    target: id,
+    label,
+    activeProvider: settingsStore.getMediaServerSettings().provider,
+    counts: countPlan(plan),
+  };
+}
+
+/** Invites one member on the target. Returns 'invited' or 'reactivated'. */
+async function inviteDonor(donor, { id, label, provider }) {
+  // Providers ignore arguments they do not use (Silo has no invitedId).
+  const created = await provider.createInvite({
+    email: donor.email,
+    friendlyName: donor.name || donor.email,
+    invitedId: donor.plexAccountId || undefined,
+  });
+
+  if (created && created.existingAccount) {
+    // Silo already had an account for this email; it was re-enabled if needed.
+    return { outcome: 'reactivated', emailError: null };
+  }
+
+  const record = createInviteRecord({
+    donorId: donor.id,
+    inviteId: created && created.inviteId,
+    inviteUrl: created && created.inviteUrl,
+    inviteStatus: created && created.status,
+    invitedAt: created && created.invitedAt,
+    sharedLibraries: created && created.sharedLibraries,
+    note: `Moved to ${label}`,
+    recipientEmail: donor.email,
+    plexEmail: donor.email,
+    createdBy: 'admin',
+  });
+
+  const emailError =
+    !mediaServer.sendsOwnInviteEmail(id) && record.inviteUrl
+      ? await emailInviteLink(donor, record)
+      : null;
+  return { outcome: 'invited', emailError };
+}
+
+/**
+ * Switches the active server to `target` and invites members who are not on
+ * it yet. Members are processed one at a time: invitation endpoints should
+ * not be hammered, and Silo invitations must never be retried.
+ */
+async function runMove(target) {
+  if (moveInProgress) {
+    throw httpError(409, 'A member move is already running. Wait for it to finish.');
+  }
+  moveInProgress = true;
+  try {
+    const planned = await planMove(target);
+    const { id, label, plan } = planned;
+
+    // Switch first, so invite emails and the member portal name the new server.
+    const switched = settingsStore.getMediaServerSettings().provider !== id;
+    if (switched) {
+      settingsStore.updateGroup('mediaServer', { provider: id });
+    }
+
+    let invited = 0;
+    let reactivated = 0;
+    const failures = [];
+    const emailFailures = [];
+    for (const donor of plan.toInvite) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const { outcome, emailError } = await inviteDonor(donor, planned);
+        if (outcome === 'reactivated') reactivated += 1;
+        else invited += 1;
+        if (emailError) {
+          emailFailures.push({ donorId: donor.id, email: donor.email, error: emailError });
+        }
+      } catch (err) {
+        if (err && err.plexAlreadyInvited) {
+          plan.pending.push(donor);
+          continue;
+        }
+        const error = (err && err.message) || 'Invite failed';
+        logger.warn(`Failed to invite member while moving to ${label}`, { donorId: donor.id, error });
+        failures.push({ donorId: donor.id, email: donor.email, error });
+      }
+    }
+
+    const counts = countPlan(plan);
+    const totals = {
+      target: id,
+      switched,
+      invited,
+      reactivated,
+      alreadyThere: counts.alreadyThere,
+      pending: counts.pending,
+      failed: failures.length,
+      emailFailed: emailFailures.length,
+    };
+    logEvent('media_server.members_moved', totals);
+    logger.info(`Moved members to ${label}`, totals);
+
+    return {
+      ...totals,
+      label,
+      counts,
+      missingEmail: plan.missingEmail.map((donor) => ({ donorId: donor.id, name: donor.name || '' })),
+      failures,
+      emailFailures,
+    };
+  } finally {
+    moveInProgress = false;
+  }
+}
+
+module.exports = {
+  previewMove,
+  runMove,
+};

@@ -17,13 +17,20 @@ const plex = require('./plex');
 const silo = require('./silo');
 const { getMediaServerSettings, getMediaServerInfo } = require('../state/settings');
 
+const PROVIDERS = { plex, silo };
+
 function getProviderId() {
   const { provider } = getMediaServerSettings();
   return provider === 'silo' ? 'silo' : 'plex';
 }
 
+/** The provider module for an id ('plex' or 'silo'), or null. */
+function getProviderById(id) {
+  return PROVIDERS[id] || null;
+}
+
 function getProvider() {
-  return getProviderId() === 'silo' ? silo : plex;
+  return PROVIDERS[getProviderId()];
 }
 
 function dispatch(name) {
@@ -51,8 +58,12 @@ module.exports = {
   getCurrentPlexShares: dispatch('getCurrentPlexShares'),
   revokeUser: dispatch('revokeUser'),
   checkDonorHasPlexShare: dispatch('checkDonorHasPlexShare'),
+  getProviderById,
   // Silo needs no account linking: invites go to the member's email.
   requiresAccountLink: () => getProviderId() === 'plex',
+  // Plex emails its own invitations; Silo returns a claim link that Member
+  // Hub must deliver.
+  sendsOwnInviteEmail: (id = getProviderId()) => id === 'plex',
   // Plex-only helpers that remain available to Plex-specific code paths.
   listSharedServerMembers: (...args) => plex.listSharedServerMembers(...args),
 };

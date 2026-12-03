@@ -230,15 +230,20 @@ function annotateDonorWithPlex(donor, context) {
   };
 }
 
-async function loadPlexContext({ logContext } = {}) {
-  if (!plexService.isConfigured()) {
+/**
+ * Loads users, shares and pending invites into a lookup index. `provider`
+ * defaults to the active media server; pass a provider module (plex or silo)
+ * to inspect a specific server, e.g. when moving members between them.
+ */
+async function loadPlexContext({ logContext, provider = plexService } = {}) {
+  if (!provider.isConfigured()) {
     return { configured: false, users: [], index: [], error: null };
   }
 
   const contextSuffix = logContext ? ` for ${logContext}` : '';
 
   try {
-    const users = await plexService.listUsers();
+    const users = await provider.listUsers();
     const normalizedUsers = Array.isArray(users)
       ? users
       : users && typeof users === 'object'
@@ -250,7 +255,7 @@ async function loadPlexContext({ logContext } = {}) {
     try {
       // Use getCurrentPlexShares instead of listSharedServerMembers
       // This ensures UI and sync use the same data source
-      const sharesResult = await plexService.getCurrentPlexShares();
+      const sharesResult = await provider.getCurrentPlexShares();
       if (sharesResult.success && Array.isArray(sharesResult.shares)) {
         sharedMembers = sharesResult.shares;
       } else {

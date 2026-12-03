@@ -16,7 +16,8 @@
           : 'Member Hub';
       }
 
-      function showConfirmModal(title, message) {
+      function showConfirmModal(title, message, { confirmLabel = 'Confirm', tone = 'danger' } = {}) {
+        const confirmClass = tone === 'primary' ? 'primary' : 'danger';
         return new Promise((resolve) => {
           const backdrop = document.createElement('div');
           backdrop.className = 'confirm-backdrop';
@@ -40,7 +41,7 @@
               </div>
               <div class="confirm-actions">
                 <button type="button" class="secondary confirm-cancel">Cancel</button>
-                <button type="button" class="danger confirm-ok">Confirm</button>
+                <button type="button" class="${confirmClass} confirm-ok">${escapeHtml(confirmLabel)}</button>
               </div>
             </div>
           `;
@@ -1904,7 +1905,7 @@
           if (
             parent &&
             !parent.closest(
-              "script, style, [data-media-provider='plex'], #integration-mediaServer"
+              "script, style, [data-media-provider='plex'], #integration-mediaServer, #media-server-move"
             )
           ) {
             let entry = serverNameTextCache.get(node);
@@ -6747,6 +6748,101 @@
           }
           setFormStatus(prospectShareForm, '');
           renderProspectSharePanel();
+        });
+      }
+
+      const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+      // Keeps the lines whose count is non-zero.
+      const countLines = (pairs) => pairs.filter(([count]) => count).map(([, text]) => text);
+
+      function describeMovePreview({ target, label, activeProvider, counts }) {
+        return [
+          ...countLines([
+            [activeProvider !== target, `${label} becomes the active server.`],
+            [counts.toInvite, `${plural(counts.toInvite, 'member')} will be invited to ${label}.`],
+            [!counts.toInvite, `Every member with access is already on ${label} or has a pending invite.`],
+            [counts.alreadyThere, `${plural(counts.alreadyThere, 'member')} already on ${label}.`],
+            [counts.pending, `${plural(counts.pending, 'member')} already invited.`],
+            [counts.missingEmail, `${plural(counts.missingEmail, 'member')} skipped: no email address.`],
+          ]),
+          'Access on the other server is not removed.',
+        ].join(' ');
+      }
+
+      function describeMoveSummary(summary) {
+        const { label } = summary;
+        const delivery =
+          summary.target === 'silo'
+            ? `Member Hub emailed each one their ${label} link.`
+            : `${label} emails each one an invite to accept.`;
+        return [
+          ...countLines([
+            [summary.invited, `${plural(summary.invited, 'member')} invited. ${delivery}`],
+            [summary.reactivated, `${plural(summary.reactivated, 'existing account')} re-enabled.`],
+            [summary.alreadyThere, `${plural(summary.alreadyThere, 'member')} already on ${label}.`],
+            [summary.pending, `${plural(summary.pending, 'member')} already had a pending invite.`],
+          ]),
+          ...summary.missingEmail.map(
+            (item) => `Skipped ${item.name || `subscriber #${item.donorId}`}: no email address.`
+          ),
+          ...summary.failures.map((item) => `Could not invite ${item.email}: ${item.error}`),
+          ...summary.emailFailures.map(
+            (item) => `Invited ${item.email}, but the email failed: ${item.error}. Use Resend on their row.`
+          ),
+        ];
+      }
+
+      const mediaServerMove = document.getElementById('media-server-move');
+
+      async function moveMembers(target) {
+        const label = MEDIA_SERVER_LABELS[target] || target;
+        setFormStatus(mediaServerMove, `Checking ${label} members…`);
+        const preview = await api(`/api/admin/media-server/move?target=${encodeURIComponent(target)}`);
+        setFormStatus(mediaServerMove, '');
+        const confirmed = await showConfirmModal(`Move members to ${label}?`, describeMovePreview(preview), {
+          confirmLabel: `Move to ${label}`,
+          tone: 'primary',
+        });
+        if (!confirmed) {
+          return;
+        }
+        setFormStatus(mediaServerMove, `Moving members to ${label}. This can take a minute…`);
+        const { summary } = await api('/api/admin/media-server/move', {
+          method: 'POST',
+          body: { target },
+        });
+        const problems = summary.failed + summary.emailFailed;
+        setFormStatus(
+          mediaServerMove,
+          problems
+            ? `Moved to ${label} with ${plural(problems, 'problem')}. See the details.`
+            : `Done. ${label} is the active server.`,
+          problems ? 'error' : 'success'
+        );
+        loadDashboardData().catch(() => {});
+        await showNoticeModal(
+          problems ? `Moved to ${label}, with problems` : `Members moved to ${label}`,
+          summary.switched ? `${label} is now the active server.` : `${label} was already the active server.`,
+          { details: describeMoveSummary(summary), stateAttr: problems ? 'warning' : 'success' }
+        );
+      }
+
+      if (mediaServerMove) {
+        mediaServerMove.addEventListener('click', async (event) => {
+          const button = event.target.closest('button[data-move-target]');
+          if (!button) {
+            return;
+          }
+          const buttons = mediaServerMove.querySelectorAll('button[data-move-target]');
+          buttons.forEach((item) => { item.disabled = true; });
+          try {
+            await moveMembers(button.dataset.moveTarget);
+          } catch (err) {
+            setFormStatus(mediaServerMove, err.message || 'Failed to move members', 'error');
+          } finally {
+            buttons.forEach((item) => { item.disabled = false; });
+          }
         });
       }
 

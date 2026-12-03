@@ -163,6 +163,22 @@ members: it changes where new invites and revocations are sent.
    or delete it.
 5. Select **Silo** under **Media server** and save.
 
+**Moving members between servers.** Saving the **Media server** choice only
+changes where *new* invites and revocations go. To bring existing members
+along, use **Move members to Silo** (or **Move members to Plex**) under
+**Integrations → Move members**:
+
+- It shows a preview first: how many members will be invited, how many are
+  already on the target server or have a pending invite, and anyone skipped
+  for lack of an email address.
+- On confirm it makes the target server active, then invites every member
+  with paid, trial, or courtesy access who isn't on it yet. Member Hub emails
+  Silo claim links; Plex sends its own invite emails.
+- Access on the old server is **not** removed, so members keep watching while
+  they accept. Cancellations still revoke access on both servers.
+- If the target server can't be reached, nothing changes. The move is safe to
+  run again: members already there or already invited are skipped.
+
 How it maps:
 
 - A new member gets a Silo invitation bound to their email. If that email

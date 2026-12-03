@@ -41,7 +41,7 @@
         --form-status-success: var(--color-success);
         --button-primary-bg: var(--color-brand-strong);
         --button-primary-color: #ffffff;
-        --button-primary-shadow: 0 16px 34px -22px rgba(15, 118, 110, 0.75);
+        --button-primary-shadow: 0 16px 34px -22px rgba(29, 78, 216, 0.75);
         --button-secondary-bg: #e2e8f0;
         --button-secondary-color: #1e293b;
         --button-secondary-shadow: 0 6px 12px rgba(148, 163, 184, 0.35);
@@ -54,7 +54,7 @@
         color-scheme: dark;
         --page-background: var(--color-page);
         --background-gradient:
-          radial-gradient(circle at 18% 6%, rgba(20, 184, 166, 0.16), transparent 32rem),
+          radial-gradient(circle at 18% 6%, rgb(var(--color-accent-rgb) / 0.16), transparent 32rem),
           radial-gradient(circle at 86% 12%, rgba(245, 158, 11, 0.12), transparent 30rem),
           linear-gradient(180deg, #08111f 0%, #0f172a 52%, #111827 100%);
         --text-primary: var(--color-text);
@@ -88,8 +88,8 @@
         --form-status: var(--color-text-soft);
         --form-status-error: var(--color-danger);
         --form-status-success: var(--color-success);
-        --button-primary-bg: #0f766e;
-        --button-primary-shadow: 0 16px 34px -20px rgba(20, 184, 166, 0.65);
+        --button-primary-bg: #2563eb;
+        --button-primary-shadow: 0 16px 34px -20px rgb(var(--color-accent-rgb) / 0.65);
         --button-secondary-bg: rgba(71, 85, 105, 0.7);
         --button-secondary-color: #e2e8f0;
         --button-secondary-shadow: 0 6px 12px rgba(15, 23, 42, 0.5);
@@ -648,7 +648,7 @@
       }
 
       .status-pill[data-status='courtesy'] {
-        border-color: rgba(37, 99, 235, 0.22);
+        border-color: rgb(var(--color-accent-rgb) / 0.22);
         background: rgba(59, 130, 246, 0.08);
         color: #1d4ed8;
       }
@@ -660,8 +660,8 @@
       }
 
       .status-pill[data-status='trial'] {
-        background: rgba(20, 184, 166, 0.16);
-        color: #0f766e;
+        background: rgb(var(--color-accent-rgb) / 0.16);
+        color: #1d4ed8;
       }
 
       .status-pill[data-status='cancelled'],
@@ -675,8 +675,8 @@
       }
 
       :root[data-theme='dark'] .status-pill[data-status='trial'] {
-        background: rgba(45, 212, 191, 0.2);
-        color: #99f6e4;
+        background: rgba(96, 165, 250, 0.2);
+        color: #bfdbfe;
       }
 
       :root[data-theme='dark'] .status-pill[data-status='active'],
@@ -1146,9 +1146,9 @@
 
       .donor-card.selected {
         background:
-          radial-gradient(circle at 100% 0%, rgba(20, 184, 166, 0.2), transparent 8rem),
-          rgba(20, 184, 166, 0.08);
-        border-left-color: rgba(20, 184, 166, 0.9);
+          radial-gradient(circle at 100% 0%, rgb(var(--color-accent-rgb) / 0.2), transparent 8rem),
+          rgb(var(--color-accent-rgb) / 0.08);
+        border-left-color: rgb(var(--color-accent-rgb) / 0.9);
       }
 
       .donor-card-header {
@@ -1362,7 +1362,7 @@
         border-radius: 18px;
         padding: 16px;
         background:
-          radial-gradient(circle at top right, rgba(20, 184, 166, 0.1), transparent 7rem),
+          radial-gradient(circle at top right, rgb(var(--color-accent-rgb) / 0.1), transparent 7rem),
           rgba(255, 255, 255, 0.58);
         display: grid;
         gap: 10px;
@@ -1484,7 +1484,7 @@
         border-radius: 18px;
         padding: 16px;
         background:
-          linear-gradient(180deg, rgba(20, 184, 166, 0.08), rgba(255, 255, 255, 0.46));
+          linear-gradient(180deg, rgb(var(--color-accent-rgb) / 0.08), rgba(255, 255, 255, 0.46));
       }
 
       :root[data-theme='dark'] .payment-history {
@@ -1523,7 +1523,7 @@
 
       .payment-bar-fill {
         width: 100%;
-        background: linear-gradient(to top, #10b981, #34d399);
+        background: linear-gradient(to top, #2563eb, #60a5fa);
         border-radius: 4px 4px 0 0;
         min-height: 4px;
         transition: all 0.3s ease;
@@ -1832,7 +1832,7 @@
 
       .dashboard-legend button[aria-selected='true'] {
         background:
-          linear-gradient(135deg, rgba(20, 184, 166, 0.96), rgba(13, 148, 136, 0.9));
+          linear-gradient(135deg, rgb(var(--color-accent-rgb) / 0.96), rgba(29, 78, 216, 0.9));
         color: var(--button-primary-color);
         box-shadow: var(--button-primary-shadow);
         transform: translateY(-1px);
@@ -1923,7 +1923,7 @@
 
       .support-request-card:hover,
       .support-request-card[aria-current='true'] {
-        border-color: rgba(20, 184, 166, 0.58);
+        border-color: rgb(var(--color-accent-rgb) / 0.58);
         box-shadow: 0 18px 34px -28px rgba(15, 23, 42, 0.52);
         transform: translateY(-1px);
       }
@@ -1978,8 +1978,8 @@
       }
 
       .support-message-card[data-author='admin'] {
-        background: rgba(20, 184, 166, 0.14);
-        border-color: rgba(20, 184, 166, 0.42);
+        background: rgb(var(--color-accent-rgb) / 0.14);
+        border-color: rgb(var(--color-accent-rgb) / 0.42);
       }
 
       :root[data-theme='dark'] .support-message-card {
@@ -2021,13 +2021,13 @@
         border: 1px solid var(--panel-border-color);
         border-radius: 18px;
         background:
-          linear-gradient(135deg, rgba(20, 184, 166, 0.08), rgba(15, 23, 42, 0.02)),
+          linear-gradient(135deg, rgb(var(--color-accent-rgb) / 0.08), rgba(15, 23, 42, 0.02)),
           rgba(255, 255, 255, 0.36);
       }
 
       :root[data-theme='dark'] .support-actions-row {
         background:
-          linear-gradient(135deg, rgba(20, 184, 166, 0.12), rgba(15, 23, 42, 0.12)),
+          linear-gradient(135deg, rgb(var(--color-accent-rgb) / 0.12), rgba(15, 23, 42, 0.12)),
           rgba(15, 23, 42, 0.46);
       }
 
@@ -2111,14 +2111,14 @@
         border-radius: 18px;
         font-size: 0.9rem;
         background:
-          radial-gradient(circle at top left, rgba(20, 184, 166, 0.13), transparent 8rem),
+          radial-gradient(circle at top left, rgb(var(--color-accent-rgb) / 0.13), transparent 8rem),
           rgba(255, 255, 255, 0.46);
         box-shadow: 0 18px 38px -34px rgba(15, 23, 42, 0.58);
       }
 
       :root[data-theme='dark'] .events-list li {
         background:
-          radial-gradient(circle at top left, rgba(20, 184, 166, 0.18), transparent 8rem),
+          radial-gradient(circle at top left, rgb(var(--color-accent-rgb) / 0.18), transparent 8rem),
           rgba(15, 23, 42, 0.58);
       }
 
@@ -2132,9 +2132,9 @@
         border-radius: 999px;
         display: grid;
         place-items: center;
-        background: rgba(20, 184, 166, 0.14);
-        color: #0f766e;
-        box-shadow: 0 0 0 5px rgba(20, 184, 166, 0.1);
+        background: rgb(var(--color-accent-rgb) / 0.14);
+        color: #1d4ed8;
+        box-shadow: 0 0 0 5px rgb(var(--color-accent-rgb) / 0.1);
         font-size: 0.8rem;
         font-weight: 800;
       }
@@ -3139,14 +3139,14 @@
         border: 1px solid var(--panel-border-color);
         border-radius: 18px;
         background:
-          linear-gradient(135deg, rgba(20, 184, 166, 0.07), rgba(15, 23, 42, 0.02)),
+          linear-gradient(135deg, rgb(var(--color-accent-rgb) / 0.07), rgba(15, 23, 42, 0.02)),
           rgba(255, 255, 255, 0.34);
         box-shadow: 0 18px 38px -34px rgba(15, 23, 42, 0.55);
       }
 
       :root[data-theme='dark'] .form-actions {
         background:
-          linear-gradient(135deg, rgba(20, 184, 166, 0.1), rgba(15, 23, 42, 0.12)),
+          linear-gradient(135deg, rgb(var(--color-accent-rgb) / 0.1), rgba(15, 23, 42, 0.12)),
           rgba(15, 23, 42, 0.42);
       }
 
@@ -3162,17 +3162,17 @@
       .settings-form button[data-action='test-ups-shutdown'],
       .settings-form button[data-announcement-email-send] {
         background:
-          linear-gradient(135deg, rgba(20, 184, 166, 0.18), rgba(255, 255, 255, 0.08)),
-          rgba(20, 184, 166, 0.1);
-        color: #0f766e;
-        border-color: rgba(20, 184, 166, 0.32);
+          linear-gradient(135deg, rgb(var(--color-accent-rgb) / 0.18), rgba(255, 255, 255, 0.08)),
+          rgb(var(--color-accent-rgb) / 0.1);
+        color: #1d4ed8;
+        border-color: rgb(var(--color-accent-rgb) / 0.32);
       }
 
       :root[data-theme='dark'] .settings-form button[data-action='test'],
       :root[data-theme='dark'] .settings-form button[data-action='test-ups'],
       :root[data-theme='dark'] .settings-form button[data-action='test-ups-shutdown'],
       :root[data-theme='dark'] .settings-form button[data-announcement-email-send] {
-        color: #99f6e4;
+        color: #bfdbfe;
       }
 
       .settings-form button[data-action='test']:hover:not(:disabled),
@@ -3484,6 +3484,11 @@
         color: var(--status-info-color);
       }
 
+      .notice-panel[data-state='warning'] .confirm-panel-icon {
+        background: var(--color-warning-soft);
+        color: var(--color-warning);
+      }
+
       .notice-list {
         margin: 0;
         padding-left: 1.15rem;
@@ -3650,7 +3655,7 @@
         border-radius: 20px;
         border: 1px solid var(--panel-border-color);
         background:
-          radial-gradient(circle at top right, rgba(20, 184, 166, 0.12), transparent 6rem),
+          radial-gradient(circle at top right, rgb(var(--color-accent-rgb) / 0.12), transparent 6rem),
           var(--input-background);
       }
       .service-summary-card strong {
@@ -3730,7 +3735,7 @@
         width: 0;
         height: 100%;
         border-radius: inherit;
-        background: linear-gradient(90deg, #0f766e, #22c55e);
+        background: var(--color-accent);
         transition: width 0.25s ease;
       }
       .setup-checklist-item .system-health-meta {
@@ -3767,15 +3772,15 @@
         gap: 7px;
         padding: 18px;
         border-radius: 22px;
-        border: 1px solid rgba(20, 184, 166, 0.2);
+        border: 1px solid rgb(var(--color-accent-rgb) / 0.2);
         background:
-          radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.2), transparent 5rem),
+          radial-gradient(circle at 88% 12%, rgb(var(--color-accent-rgb) / 0.2), transparent 5rem),
           linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.48));
         box-shadow: 0 22px 44px -34px rgba(15, 23, 42, 0.42);
       }
       :root[data-theme='dark'] .admin-metric-card {
         background:
-          radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.22), transparent 5rem),
+          radial-gradient(circle at 88% 12%, rgb(var(--color-accent-rgb) / 0.22), transparent 5rem),
           linear-gradient(180deg, rgba(30, 41, 59, 0.82), rgba(15, 23, 42, 0.6));
       }
       .admin-metric-card::after {
@@ -3784,7 +3789,7 @@
         inset: auto 16px 14px 16px;
         height: 3px;
         border-radius: 999px;
-        background: linear-gradient(90deg, #14b8a6, transparent);
+        background: linear-gradient(90deg, #2563eb, transparent);
         opacity: 0.8;
       }
       .admin-metric-card.accent-blue {
@@ -3919,14 +3924,14 @@
       :root {
         font-family: var(--font-sans);
         --panel-shadow: var(--shadow-md);
-        --button-primary-shadow: 0 12px 28px -22px rgba(15, 118, 110, 0.7);
+        --button-primary-shadow: 0 12px 28px -22px rgba(29, 78, 216, 0.7);
         --button-secondary-shadow: 0 8px 18px -16px rgba(15, 23, 42, 0.32);
         --button-danger-shadow: 0 8px 18px -16px rgba(185, 28, 28, 0.42);
       }
 
       :root[data-theme='dark'] {
         --background-gradient:
-          radial-gradient(circle at 16% 0%, rgba(20, 184, 166, 0.1), transparent 28rem),
+          radial-gradient(circle at 16% 0%, rgb(var(--color-accent-rgb) / 0.1), transparent 28rem),
           linear-gradient(180deg, #0b1220 0%, #111827 100%);
         --panel-background: rgba(15, 23, 42, 0.92);
         --panel-border-color: rgba(100, 116, 139, 0.38);
@@ -4000,7 +4005,7 @@
 
       button.secondary:hover:not(:disabled) {
         background: var(--table-hover);
-        border-color: rgba(20, 184, 166, 0.46);
+        border-color: rgb(var(--color-accent-rgb) / 0.46);
       }
 
       button.danger,
@@ -4043,14 +4048,14 @@
       }
 
       .dashboard-legend button[aria-selected='true'] {
-        background: rgba(20, 184, 166, 0.16);
-        color: #0f766e;
-        box-shadow: inset 0 0 0 1px rgba(20, 184, 166, 0.5);
+        background: rgb(var(--color-accent-rgb) / 0.16);
+        color: #1d4ed8;
+        box-shadow: inset 0 0 0 1px rgb(var(--color-accent-rgb) / 0.5);
         transform: none;
       }
 
       :root[data-theme='dark'] .dashboard-legend button[aria-selected='true'] {
-        color: #5eead4;
+        color: #93c5fd;
       }
 
       .admin-metric-grid {
@@ -4106,13 +4111,13 @@
       }
 
       .donors-filter-tab.active {
-        background: rgba(20, 184, 166, 0.16);
-        color: #0f766e;
-        border-color: rgba(20, 184, 166, 0.5);
+        background: rgb(var(--color-accent-rgb) / 0.16);
+        color: #1d4ed8;
+        border-color: rgb(var(--color-accent-rgb) / 0.5);
       }
 
       :root[data-theme='dark'] .donors-filter-tab.active {
-        color: #5eead4;
+        color: #93c5fd;
       }
 
       .donors-layout {
@@ -4150,8 +4155,8 @@
       }
 
       .donor-card.selected {
-        background: rgba(20, 184, 166, 0.1);
-        border-color: rgba(20, 184, 166, 0.44);
+        background: rgb(var(--color-accent-rgb) / 0.1);
+        border-color: rgb(var(--color-accent-rgb) / 0.44);
       }
 
       .donor-detail {
@@ -4238,8 +4243,8 @@
       .settings-form input[type='email']:focus,
       .settings-form textarea:focus,
       .settings-form select:focus {
-        border-color: rgba(20, 184, 166, 0.75);
-        box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+        border-color: rgb(var(--color-accent-rgb) / 0.75);
+        box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.12);
       }
 
       #notification-settings-panel .settings-form {
@@ -4351,8 +4356,8 @@
       #announcement-settings-panel .announcement-banner {
         --announcement-bg: rgba(148, 163, 184, 0.08);
         --announcement-border: var(--table-border);
-        --announcement-chip-bg: rgba(20, 184, 166, 0.12);
-        --announcement-chip-color: #0f766e;
+        --announcement-chip-bg: rgb(var(--color-accent-rgb) / 0.12);
+        --announcement-chip-color: #1d4ed8;
         border-radius: 12px;
         padding: 16px;
         gap: 10px;
@@ -4361,8 +4366,8 @@
       :root[data-theme='dark'] #announcement-settings-panel .announcement-banner {
         --announcement-bg: rgba(15, 23, 42, 0.5);
         --announcement-border: var(--table-border);
-        --announcement-chip-bg: rgba(20, 184, 166, 0.16);
-        --announcement-chip-color: #5eead4;
+        --announcement-chip-bg: rgb(var(--color-accent-rgb) / 0.16);
+        --announcement-chip-color: #93c5fd;
       }
 
       #announcement-settings-panel .announcement-banner[data-tone='success'] {
@@ -4440,18 +4445,18 @@
         border-radius: 10px;
         padding: 8px 12px;
         background: transparent;
-        border: 1px solid rgba(20, 184, 166, 0.5);
-        color: #0f766e;
+        border: 1px solid rgb(var(--color-accent-rgb) / 0.5);
+        color: #1d4ed8;
       }
 
       :root[data-theme='dark'] #announcement-settings-panel .announcement-cta {
-        color: #5eead4;
+        color: #93c5fd;
       }
 
       #announcement-settings-panel .announcement-cta:hover {
         transform: none;
         box-shadow: none;
-        background: rgba(20, 184, 166, 0.1);
+        background: rgb(var(--color-accent-rgb) / 0.1);
       }
 
       @media (max-width: 1024px) {
@@ -4705,9 +4710,9 @@
       }
 
       .setup-link-source[data-source='subscriber'] {
-        color: #0f766e;
-        border-color: rgba(15, 118, 110, 0.3);
-        background: rgba(20, 184, 166, 0.1);
+        color: #1d4ed8;
+        border-color: rgba(29, 78, 216, 0.3);
+        background: rgb(var(--color-accent-rgb) / 0.1);
       }
 
       .setup-link-source[data-source='prospect'] {
@@ -4725,7 +4730,7 @@
       }
 
       :root[data-theme='dark'] .setup-link-source[data-source='subscriber'] {
-        color: #5eead4;
+        color: #93c5fd;
       }
 
       :root[data-theme='dark'] .setup-link-source[data-source='prospect'] {
@@ -4895,14 +4900,14 @@
         min-height: 24px;
         padding: 2px 7px;
         border-radius: 999px;
-        color: #0f766e;
-        background: rgba(20, 184, 166, 0.12);
+        color: #1d4ed8;
+        background: rgb(var(--color-accent-rgb) / 0.12);
         font-size: 0.7rem;
         font-weight: 800;
       }
 
       :root[data-theme='dark'] .active-links-count {
-        color: #5eead4;
+        color: #93c5fd;
       }
 
       .active-links-review {
@@ -5060,8 +5065,8 @@
       .subscriber-list-toolbar input:focus,
       .subscriber-list-toolbar select:focus {
         outline: none;
-        border-color: rgba(20, 184, 166, 0.72);
-        box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+        border-color: rgb(var(--color-accent-rgb) / 0.72);
+        box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.12);
       }
 
       .donors-layout {
@@ -5135,8 +5140,8 @@
       .donor-card:focus,
       .donor-card.selected {
         z-index: 1;
-        border-color: rgba(20, 184, 166, 0.72);
-        background: rgba(20, 184, 166, 0.07);
+        border-color: rgb(var(--color-accent-rgb) / 0.72);
+        background: rgb(var(--color-accent-rgb) / 0.07);
         box-shadow: none;
         transform: none;
       }
@@ -5214,8 +5219,8 @@
       .subscriber-list-shell .donor-card[data-status]:hover,
       .subscriber-list-shell .donor-card[data-status]:focus,
       .subscriber-list-shell .donor-card[data-status].selected {
-        border-left-color: rgba(20, 184, 166, 0.72);
-        background: rgba(20, 184, 166, 0.07);
+        border-left-color: rgb(var(--color-accent-rgb) / 0.72);
+        background: rgb(var(--color-accent-rgb) / 0.07);
       }
 
       .donor-card-open {
@@ -5661,7 +5666,7 @@
       }
 
       .plex-import-candidate:hover {
-        background: rgba(20, 184, 166, 0.06);
+        background: rgb(var(--color-accent-rgb) / 0.06);
       }
 
       .plex-import-candidate input {
@@ -5687,9 +5692,9 @@
         min-width: 0;
         margin: 16px 0 0;
         padding: 0;
-        border: 1px solid rgba(20, 184, 166, 0.3);
+        border: 1px solid rgb(var(--color-accent-rgb) / 0.3);
         border-radius: 12px;
-        background: rgba(20, 184, 166, 0.055);
+        background: rgb(var(--color-accent-rgb) / 0.055);
       }
 
       .plex-import-delivery-options legend {
@@ -5750,7 +5755,7 @@
       }
 
       .plex-import-delivery-option input:focus-visible {
-        outline: 3px solid rgba(20, 184, 166, 0.2);
+        outline: 3px solid rgb(var(--color-accent-rgb) / 0.2);
         outline-offset: 2px;
       }
 
@@ -5825,7 +5830,7 @@
       }
 
       .setup-link-row:hover {
-        background: rgba(20, 184, 166, 0.045);
+        background: rgb(var(--color-accent-rgb) / 0.045);
       }
 
       .setup-link-row > div {
@@ -6016,6 +6021,10 @@
 .access-state--warning { color: var(--color-warning); }
 .access-state--danger { color: var(--color-danger); }
 .access-state-icon { width: 20px; height: 20px; display: inline-block; vertical-align: middle; }
+.media-server-move .form-actions {
+  flex-wrap: wrap;
+}
+
 .media-server-form .field-grid {
   grid-template-columns: minmax(0, 360px);
 }

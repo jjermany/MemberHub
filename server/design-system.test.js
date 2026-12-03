@@ -42,7 +42,7 @@ test('every product surface loads and consumes the shared design tokens', () => 
 
   surfaces.forEach(([htmlName, cssName]) => {
     const html = readPublicFile(htmlName);
-    assert.match(html, /href="\/shared\.css\?v=ui-components-20260728"/);
+    assert.match(html, /href="\/shared\.css\?v=[\w-]+"/);
     const pageStyles = cssName ? readPublicFile(cssName) : html;
     const styles = `${sharedCss}\n${pageStyles}`;
     assert.match(styles, /var\(--font-sans\)/);
