@@ -551,7 +551,8 @@ test('sendInviteEmail sends the Silo welcome with app links when Silo is active'
     assert.match(body, /Android TV and Google TV/);
     const plain = body.replace(/<[^>]+>/g, '');
     assert.match(plain, /Roku: search “Silo” in the Roku Channel Store/);
-    assert.match(plain, /Fire TV: search “Silo” in the Amazon Appstore/);
+    assert.match(plain, /Fire TV: search “Silo Media Player” in the Amazon Appstore/);
+    assert.match(body, /amazon\.com\/Silo-Media-Player\/dp\/B0HSQRZ55N/);
     assert.match(body, /enter https:\/\/silo\.example\.com,/);
     assert.match(body, /hub\.example\.com\/dashboard/);
   }

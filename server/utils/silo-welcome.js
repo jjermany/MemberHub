@@ -38,7 +38,12 @@ const SILO_TV_APPS = [
     url: 'https://play.google.com/store/apps/details?id=org.siloserver.silo',
   },
   { device: 'Roku', store: 'Roku Channel Store', search: 'Silo', url: '' },
-  { device: 'Fire TV', store: 'Amazon Appstore', search: 'Silo', url: '' },
+  {
+    device: 'Fire TV',
+    store: 'Amazon Appstore',
+    search: 'Silo Media Player',
+    url: 'https://www.amazon.com/Silo-Media-Player/dp/B0HSQRZ55N',
+  },
 ];
 
 function buildSiloWelcome({ serverUrl = '' } = {}) {
