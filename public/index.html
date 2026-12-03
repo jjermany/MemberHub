@@ -28,7 +28,7 @@
     <script src="/theme.js"></script>
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=accent-20261203" />
-    <link rel="stylesheet" href="/admin.css?v=accent-20261203" />
+    <link rel="stylesheet" href="/admin.css?v=libraries-20261203" />
     <link rel="stylesheet" href="/ui.css?v=accent-20261203" />
   </head>
   <body>
@@ -931,6 +931,12 @@
                         </div>
                       </div>
 
+                      <!-- Libraries -->
+                      <div class="donor-detail-section" id="donor-detail-libraries-section" data-keep-server-name>
+                        <h4 id="donor-detail-libraries-title"><i data-lucide="library" style="width: 16px; height: 16px;"></i> Libraries</h4>
+                        <div id="donor-detail-libraries" class="donor-libraries" aria-labelledby="donor-detail-libraries-title" role="group"></div>
+                      </div>
+
                       <!-- Invite Details -->
                       <div class="donor-detail-section">
                         <h4><i data-lucide="link" style="width: 16px; height: 16px;"></i> Access and setup links</h4>
@@ -1311,95 +1317,28 @@
                     Plex token
                     <input name="token" type="password" autocomplete="new-password" />
                   </label>
-                  <div class="library-selector" data-library-picker>
-                    <div class="library-selector-heading">
-                      <div>
-                        <span class="library-selector-label" id="plex-library-label">
-                          Library access
-                        </span>
-                        <p class="help" data-library-help>
-                          Test the Plex connection to load your server's libraries.
-                        </p>
-                      </div>
-                      <span class="library-selector-count" data-library-count hidden>
-                        0 selected
-                      </span>
-                    </div>
-                    <input
-                      name="librarySectionIds"
-                      type="hidden"
-                      data-library-input
-                    />
-                    <div class="library-selector-control">
-                      <button
-                        type="button"
-                        class="secondary library-selector-toggle"
-                        data-library-toggle
-                        aria-labelledby="plex-library-label plex-library-toggle-value"
-                        aria-controls="plex-library-dropdown"
-                        aria-expanded="false"
-                        disabled
-                      >
-                        <span class="library-selector-toggle-icon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" fill="none">
-                            <path d="M4 6.5h16v11H4z" />
-                            <path d="M7 10h10M7 14h6" />
-                          </svg>
-                        </span>
-                        <span class="library-selector-toggle-copy">
-                          <span class="library-selector-toggle-kicker">Shared with new subscribers</span>
-                          <strong id="plex-library-toggle-value" data-library-toggle-value>
-                            Select libraries
-                          </strong>
-                        </span>
-                        <svg class="library-selector-chevron" viewBox="0 0 20 20" aria-hidden="true">
-                          <path d="m6 8 4 4 4-4" />
-                        </svg>
-                      </button>
-                      <div
-                        class="library-selector-summary"
-                        data-library-summary
-                        role="status"
-                        aria-live="polite"
-                        hidden
-                      ></div>
-                    </div>
-                    <div
-                      class="library-selector-dropdown"
-                      id="plex-library-dropdown"
-                      data-library-dropdown
-                      role="group"
-                      aria-labelledby="plex-library-dialog-title"
-                      hidden
-                    >
-                      <div class="library-selector-dropdown-header">
-                        <div>
-                          <strong id="plex-library-dialog-title">Choose libraries</strong>
-                          <span>Every selected library is included with new Plex invites.</span>
-                        </div>
-                        <button
-                          type="button"
-                          class="library-selector-select-all"
-                          data-library-select-all
-                        >
-                          Select all
-                        </button>
-                      </div>
-                      <div class="library-selector-options" data-library-options></div>
-                      <p class="library-selector-empty" data-library-empty hidden>
-                        No libraries were returned. Check your Plex permissions and try again.
-                      </p>
-                      <div class="library-selector-actions">
-                        <button type="button" class="secondary" data-library-clear>
-                          Clear selection
-                        </button>
-                        <button type="button" data-library-apply>
-                          Done
-                        </button>
-                      </div>
-                    </div>
-                  </div>
                 </div>
+                <section class="library-catalog" data-library-catalog="plex" aria-labelledby="plex-library-catalog-title" aria-busy="false">
+                  <div class="library-catalog-header">
+                    <div class="library-catalog-heading">
+                      <h4 id="plex-library-catalog-title">Libraries</h4>
+                      <p class="library-catalog-help" id="plex-library-catalog-help">
+                        Members choose from Available libraries. Hidden ones are never shown to them.
+                        <strong>Changes save as you make them.</strong>
+                      </p>
+                    </div>
+                    <button type="button" class="secondary library-catalog-refresh" data-library-catalog-refresh>
+                      <i data-lucide="refresh-cw" aria-hidden="true"></i>
+                      <span>Refresh from Plex</span>
+                    </button>
+                  </div>
+                  <p class="library-catalog-note" data-library-catalog-note role="status" aria-live="polite" hidden></p>
+                  <ul class="library-catalog-list" data-library-catalog-list aria-labelledby="plex-library-catalog-title" aria-describedby="plex-library-catalog-help" hidden></ul>
+                  <div class="library-catalog-empty" data-library-catalog-empty hidden>
+                    <i data-lucide="library" aria-hidden="true"></i>
+                    <p>Connect and test Plex to load its libraries.</p>
+                  </div>
+                </section>
                 <p class="form-status" data-status-for="plex"></p>
                 <div class="form-actions">
                   <button type="submit" class="secondary">Save Plex settings</button>
@@ -1432,15 +1371,28 @@
                     </select>
                     <span class="help">Recommended: disable. Disabled Silo accounts are re-enabled automatically if the member subscribes again.</span>
                   </label>
-                  <fieldset class="silo-library-picker" data-silo-libraries>
-                    <legend>Library access</legend>
-                    <input name="libraryIds" type="hidden" data-silo-library-input />
-                    <p class="help" data-silo-library-help>
-                      Test the Silo connection to load libraries. With none selected, new members inherit Silo's default library access.
-                    </p>
-                    <div class="silo-library-options" data-silo-library-options></div>
-                  </fieldset>
                 </div>
+                <section class="library-catalog" data-library-catalog="silo" aria-labelledby="silo-library-catalog-title" aria-busy="false">
+                  <div class="library-catalog-header">
+                    <div class="library-catalog-heading">
+                      <h4 id="silo-library-catalog-title">Libraries</h4>
+                      <p class="library-catalog-help" id="silo-library-catalog-help">
+                        Members choose from Available libraries. Hidden ones are never shown to them.
+                        <strong>Changes save as you make them.</strong>
+                      </p>
+                    </div>
+                    <button type="button" class="secondary library-catalog-refresh" data-library-catalog-refresh>
+                      <i data-lucide="refresh-cw" aria-hidden="true"></i>
+                      <span>Refresh from Silo</span>
+                    </button>
+                  </div>
+                  <p class="library-catalog-note" data-library-catalog-note role="status" aria-live="polite" hidden></p>
+                  <ul class="library-catalog-list" data-library-catalog-list aria-labelledby="silo-library-catalog-title" aria-describedby="silo-library-catalog-help" hidden></ul>
+                  <div class="library-catalog-empty" data-library-catalog-empty hidden>
+                    <i data-lucide="library" aria-hidden="true"></i>
+                    <p>Connect and test Silo to load its libraries.</p>
+                  </div>
+                </section>
                 <p class="form-status" data-status-for="silo"></p>
                 <div class="form-actions">
                   <button type="submit" class="secondary">Save Silo settings</button>
@@ -1742,6 +1694,6 @@
     </div>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
     <script src="/ui-state.js?v=subscriber-navigation-20261019"></script>
-    <script src="/admin.js?v=accent-20261203"></script>
+    <script src="/admin.js?v=libraries-20261203"></script>
   </body>
 </html>
