@@ -6,7 +6,8 @@
  * this helper:
  *   - rewrites the visible word "Plex" to the selected server's name,
  *   - points "Open Plex" links (app.plex.tv) at the server's own URL,
- *   - hides elements marked `data-plex-only` (account linking, plex.tv links).
+ *   - hides elements marked `data-plex-only` (account linking, plex.tv links),
+ *   - shows elements marked `data-silo-only` (start them `hidden`).
  * Originals are remembered so the page can switch back without a reload.
  */
 (function () {
@@ -80,6 +81,9 @@
     document.documentElement.dataset.mediaServer = current.id;
     document.querySelectorAll('[data-plex-only]').forEach((element) => {
       element.hidden = current.id !== 'plex';
+    });
+    document.querySelectorAll('[data-silo-only]').forEach((element) => {
+      element.hidden = current.id !== 'silo';
     });
     updateLinks(current);
     if (current.id !== 'plex' || document.documentElement.dataset.mediaServerRelabelled) {

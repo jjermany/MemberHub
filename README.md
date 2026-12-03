@@ -196,6 +196,13 @@ and the server address to sign in with. The Overseerr card is hidden, since
 requests happen in the Silo app. The text and app links live in
 `server/utils/silo-welcome.js`.
 
+The welcome opens one of two ways. Members who had Plex with us before
+(imported from Plex, a linked Plex account, a Plex invite on record, or moved
+over with "Move members") read that we're migrating from Plex to Silo.
+Everyone else (new supporters, referrals, trials) reads what Silo is. The
+setup page from a share link shows a short "Watch on Silo" note, and the
+"You have been invited to Member Hub" email says members watch through Silo.
+
 **Signing in to Silo.** Silo makes the invited email address the account's
 username, and the member chooses only a password when they create the
 account, so Member Hub never holds a password to send. Instead the welcome

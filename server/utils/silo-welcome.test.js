@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const { buildSiloWelcome, SILO_APPS } = require('./silo-welcome');
+const { buildSiloWelcome, SILO_APPS, comingFromPlex } = require('./silo-welcome');
 
 test('the Silo welcome names both features and links the official mobile apps', () => {
-  const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com' });
+  const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com', comingFromPlex: true });
   assert.equal(welcome.title, 'Welcome to Silo');
   assert.equal(
     welcome.intro,
@@ -54,4 +54,23 @@ test('without a server address or username the sign-in step does not invent them
   const welcome = buildSiloWelcome({ serverUrl: '' });
   assert.equal(welcome.signIn.details[0].value, 'the address we gave you');
   assert.equal(welcome.signIn.details[1].value, 'your email address');
+});
+
+test('someone new to the server is told what Silo is, not that they are migrating', () => {
+  const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com' });
+  assert.equal(
+    welcome.intro,
+    'Silo is where you’ll watch. It’s our own streaming server for our movies and shows, with apps for your phone, tablet, and TV. Requests and Watch Party are built right in.'
+  );
+});
+
+test('members count as coming from Plex when they had Plex access before', () => {
+  const plexInvite = { plexInviteId: 'abc123', revokedAt: null };
+  const siloInvite = { plexInviteId: 'silo-invite:4' };
+  assert.equal(comingFromPlex({ hadPreexistingAccess: true }, []), true);
+  assert.equal(comingFromPlex({ plexAccountId: '12345' }, []), true);
+  assert.equal(comingFromPlex({}, [siloInvite, plexInvite]), true);
+  assert.equal(comingFromPlex({ plexAccountId: 'silo:7' }, [siloInvite]), false);
+  assert.equal(comingFromPlex({}, [{ plexInviteId: null }]), false);
+  assert.equal(comingFromPlex(null, []), false);
 });

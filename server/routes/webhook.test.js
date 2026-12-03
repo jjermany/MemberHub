@@ -518,6 +518,7 @@ test('automatic webhook invite logs relay diagnostics for generated invites', { 
     assert.equal(createInviteCalls[0].email, 'plex-user@example.com');
     assert.equal(sentInviteEmails.length, 1);
     assert.equal(sentInviteEmails[0].to, 'relay-user@privaterelay.appleid.com');
+    assert.equal(sentInviteEmails[0].comingFromPlex, true, 'a linked Plex account gets the migrating welcome');
   } finally {
     await server.close();
   }

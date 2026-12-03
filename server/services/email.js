@@ -683,8 +683,16 @@ function siloSignInHtml(welcome, palette) {
 }
 
 /** The Silo invite: a welcome, how to create the account, the apps, and how to sign in. */
-function buildSiloInviteEmail({ inviteUrl, name, subscriptionId, serverUrl, username, dashboardUrl }) {
-  const welcome = buildSiloWelcome({ serverUrl, username });
+function buildSiloInviteEmail({
+  inviteUrl,
+  name,
+  subscriptionId,
+  serverUrl,
+  username,
+  dashboardUrl,
+  comingFromPlex = false,
+}) {
+  const welcome = buildSiloWelcome({ serverUrl, username, comingFromPlex });
   const palette = getEmailTonePalette('brand');
   const dashboardTextLine = buildDashboardAccessText(dashboardUrl);
 
@@ -795,10 +803,12 @@ async function sendSiloReadyEmail({ to, name, username }, overrideSettings) {
 /**
  * `username` is the address the invite was created for, when it differs from
  * `to` (the contact address the email goes to). On Silo it is the account's
- * username, so the welcome shows it.
+ * username, so the welcome shows it. `comingFromPlex` (see
+ * silo-welcome.comingFromPlex) picks the "migrating" welcome over the one
+ * that introduces Silo to someone new.
  */
 async function sendInviteEmail(
-  { to, username, inviteUrl, name, subscriptionId },
+  { to, username, inviteUrl, name, subscriptionId, comingFromPlex = false },
   overrideSettings
 ) {
   const smtp = getSmtpConfig(overrideSettings);
@@ -811,6 +821,7 @@ async function sendInviteEmail(
       subscriptionId,
       serverUrl: mediaServerInfo.appUrl,
       username: username || to,
+      comingFromPlex,
       dashboardUrl: resolveDashboardUrl({ fallbackUrls: [inviteUrl] }),
     });
     await mailer.sendMail({ from: smtp.from, to, ...message, keepServerNames: true });
@@ -969,9 +980,14 @@ async function sendSetupLinkEmail(
   const accessCopy = courtesyAccess
     ? 'Great news—the server administrator has provided complimentary access for you. No subscription, payment, or donation is required.'
     : 'The server administrator created a personal invitation for you.';
+  const onSilo = activeMediaServerInfo().id === 'silo';
+  // Silo has no account linking: the member gets a Silo invite instead.
   const nextStepCopy = courtesyAccess
-    ? 'Use the link below to set up your account and connect Plex. Then Member Hub becomes your home base for resources, referrals, support, and access tools.'
+    ? `Use the link below to set up your account and ${onSilo ? 'get your invite' : 'connect Plex'}. Then Member Hub becomes your home base for resources, referrals, support, and access tools.`
     : 'Use the link below to create your account and continue your access setup.';
+  const siloCopy = onSilo
+    ? 'You’ll watch through Silo, our streaming server, with apps for your phone, tablet and TV.'
+    : '';
   const complimentaryBenefits = [
     'Explore server resources, guides, useful links, and announcements.',
     'Send support requests and follow replies when you need help.',
@@ -984,6 +1000,7 @@ async function sendSetupLinkEmail(
     '',
     accessCopy,
     '',
+    ...(siloCopy ? [siloCopy, ''] : []),
     nextStepCopy,
   ];
   if (courtesyAccess) {
@@ -1012,6 +1029,7 @@ async function sendSetupLinkEmail(
     recipientName,
     intro: accessCopy,
     bodyHtml:
+      (siloCopy ? `<p style="margin:0 0 16px;color:#0f172a;">${escapeHtml(siloCopy)}</p>` : '') +
       `<p style="margin:0 0 20px;color:#0f172a;">${escapeHtml(nextStepCopy)}</p>` +
       (courtesyAccess
         ? buildEmailDetailPanelHtml(

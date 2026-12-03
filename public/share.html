@@ -26,7 +26,7 @@
     <title>Member Hub Invite</title>
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
     <script src="/branding.js?v=member-hub-20260730" defer></script>
-    <script src="/media-server.js?v=accent-20261203"></script>
+    <script src="/media-server.js?v=silo-note-20261203"></script>
     <script src="/library-picker.js?v=libraries-20261203"></script>
     <script>
       (() => {
@@ -106,6 +106,20 @@
       }
       :root[data-theme='light'] .lead {
         color: var(--color-text-muted);
+      }
+      .silo-note:not([hidden]) {
+        margin: 0;
+        max-width: 62ch;
+        padding: var(--space-2) var(--space-3);
+        border-left: 3px solid var(--color-accent);
+        border-radius: 8px;
+        background: var(--color-surface-subtle);
+        color: var(--color-text-muted);
+        font-size: 0.95rem;
+        line-height: 1.55;
+      }
+      .silo-note strong {
+        color: var(--color-text);
       }
       .journey-progress {
         list-style: none;
@@ -841,6 +855,11 @@
           <p class="lead" id="journey-lead">
             Start here, then we’ll guide you through email verification, Plex,
             and access activation one step at a time.
+          </p>
+          <p class="silo-note" data-silo-only data-keep-plex hidden>
+            <strong>Watch on Silo.</strong> Our movies and shows stream through
+            Silo, with apps for your phone, tablet and TV, plus requests and
+            Watch Party built in.
           </p>
           <ol class="journey-progress" aria-label="Access setup progress">
             <li data-journey-step="account" data-state="current" aria-current="step">

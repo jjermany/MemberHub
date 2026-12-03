@@ -47,7 +47,7 @@ const plexProvider = require('../services/plex');
 const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
 const mediaMigration = require('../services/media-migration');
-const { emailInviteLink } = require('../utils/invite-email');
+const { emailInviteLink, isComingFromPlex } = require('../utils/invite-email');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
 const {
@@ -3083,9 +3083,11 @@ router.post(
 
     await emailService.sendInviteEmail({
       to: invite.recipientEmail || donor.email,
+      username: invite.recipientEmail || donor.email,
       inviteUrl: invite.inviteUrl,
       name: donor.name,
       subscriptionId: donor.subscriptionId,
+      comingFromPlex: isComingFromPlex(donor),
     });
     markInviteEmailSent(invite.id);
     logEvent('invite.resent', { donorId: donor.id, inviteId: invite.id });

@@ -105,6 +105,7 @@ test('moving to Silo switches the active server, invites, and emails the claim l
   assert.equal(summary.pending, 1);
   assert.equal(emails.length, 1);
   assert.equal(emails[0].inviteUrl, 'https://silo.example.com/claim#abc');
+  assert.equal(emails[0].comingFromPlex, true, 'members moved from Plex get the migrating welcome');
   const records = listInvitesForDonor(newMember.id);
   assert.equal(records.length, 1);
   assert.equal(records[0].plexInviteId, 'silo-invite:9');

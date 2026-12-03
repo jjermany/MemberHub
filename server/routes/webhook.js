@@ -25,6 +25,7 @@ const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
 const logger = require('../utils/logger');
 const { isInviteStale } = require('../utils/invite-stale');
+const { isComingFromPlex } = require('../utils/invite-email');
 const { mapPaypalSubscriptionStatus } = require('../utils/paypal');
 const {
   normalizeEmail,
@@ -1001,6 +1002,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
             inviteUrl: autoEmailInviteUrl,
             name: donor.name,
             subscriptionId: donor.subscriptionId,
+            comingFromPlex: isComingFromPlex(donor),
           });
           recreatedInvite = markInviteEmailSent(recreatedInvite.id);
           logEvent('invite.auto.email_sent', {
@@ -1051,6 +1053,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
             inviteUrl: existingEmailUrl,
             name: donor.name,
             subscriptionId: donor.subscriptionId,
+            comingFromPlex: isComingFromPlex(donor),
           });
           invite = markInviteEmailSent(invite.id);
           logEvent('invite.auto.email_sent', {
@@ -1144,6 +1147,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
         inviteUrl: inviteRecord.inviteUrl,
         name: donor.name,
         subscriptionId: donor.subscriptionId,
+        comingFromPlex: isComingFromPlex(donor),
       });
       markInviteEmailSent(inviteRecord.id);
       logEvent('invite.auto.email_sent', {

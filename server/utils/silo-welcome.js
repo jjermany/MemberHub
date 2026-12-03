@@ -51,18 +51,44 @@ const SILO_TV_APPS = [
   },
 ];
 
+const INTRO_FROM_PLEX =
+  'We’re migrating from Plex to Silo, the new home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.';
+const INTRO_NEW =
+  'Silo is where you’ll watch. It’s our own streaming server for our movies and shows, with apps for your phone, tablet, and TV. Requests and Watch Party are built right in.';
+
+/**
+ * True for members who had Plex access with us before: imported from Plex, a
+ * linked Plex account, or a Plex invite on record. They get the "migrating"
+ * welcome; everyone else is new and is told what Silo is.
+ */
+function comingFromPlex(donor, invites = []) {
+  if (!donor) return false;
+  if (donor.hadPreexistingAccess) return true;
+  const accountId = String(donor.plexAccountId || '');
+  if (accountId && !accountId.startsWith('silo:')) return true;
+  return (Array.isArray(invites) ? invites : []).some((invite) => {
+    const id = String((invite && invite.plexInviteId) || '');
+    return Boolean(id) && !id.startsWith('silo-invite:');
+  });
+}
+
 /**
  * `username` is the address the Silo invitation was bound to: Silo makes it
  * the account's username, and the member chooses only a password.
  * `accountCreated` switches the password line to the past tense.
+ * `comingFromPlex` picks the "migrating" intro over the one for new members.
  */
-function buildSiloWelcome({ serverUrl = '', username = '', accountCreated = false } = {}) {
+function buildSiloWelcome({
+  serverUrl = '',
+  username = '',
+  accountCreated = false,
+  comingFromPlex: fromPlex = false,
+} = {}) {
   const address = String(serverUrl || '').trim().replace(/\/+$/, '');
   const login = String(username || '').trim();
   return {
     title: 'Welcome to Silo',
-    intro:
-      'We’re migrating from Plex to Silo, the new home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.',
+    intro: fromPlex ? INTRO_FROM_PLEX : INTRO_NEW,
     features: [
       {
         title: 'Request what’s missing',
@@ -96,4 +122,4 @@ function buildSiloWelcome({ serverUrl = '', username = '', accountCreated = fals
   };
 }
 
-module.exports = { buildSiloWelcome, SILO_APPS, SILO_TV_APPS };
+module.exports = { buildSiloWelcome, comingFromPlex, SILO_APPS, SILO_TV_APPS };

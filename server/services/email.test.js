@@ -534,6 +534,7 @@ test('sendInviteEmail sends the Silo welcome with app links when Silo is active'
     {
       to: 'user@example.com',
       inviteUrl: 'https://silo.example.com/claim#abc',
+      comingFromPlex: true,
       name: 'Demo User',
       subscriptionId: 'sub_123',
     },
@@ -622,4 +623,71 @@ test('the Silo welcome shows the address the invite was bound to, not the contac
   assert.equal(messages[0].to, 'jo@work.example');
   assert.match(messages[0].text, /Username: jo\.plex@example\.com \(your email\)/);
   assert.doesNotMatch(messages[0].text, /Username: jo@work/);
+});
+
+test('a new member’s Silo welcome explains Silo instead of a migration', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({ sendMail: async (payload) => messages.push(payload) });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo', appUrl: 'https://silo.example.com/' });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  await emailService.sendInviteEmail(
+    { to: 'new@example.com', inviteUrl: 'https://silo.example.com/invite#t', name: 'New', subscriptionId: 'I-2' },
+    SMTP_SETTINGS
+  );
+
+  assert.match(messages[0].text, /Silo is where you’ll watch/);
+  assert.doesNotMatch(messages[0].text, /migrating|Plex/);
+});
+
+test('sendSetupLinkEmail says members watch through Silo when Silo is active', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({ sendMail: async (payload) => messages.push(payload) });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo', appUrl: 'https://silo.example.com/' });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  const line = 'You’ll watch through Silo, our streaming server, with apps for your phone, tablet and TV.';
+  await emailService.sendSetupLinkEmail(
+    { to: 'invitee@example.com', setupUrl: 'https://hub.example.com/share/t', name: 'Invited' },
+    SMTP_SETTINGS
+  );
+  await emailService.sendSetupLinkEmail(
+    { to: 'free@example.com', setupUrl: 'https://hub.example.com/share/c', courtesyAccess: true },
+    SMTP_SETTINGS
+  );
+
+  messages.forEach((message) => {
+    assert.ok(message.text.includes(line), 'text explains Silo');
+    assert.ok(message.html.includes('watch through Silo, our streaming server'), 'html explains Silo');
+    assert.doesNotMatch(message.text, /connect Silo|connect Plex/, 'no account linking on Silo');
+  });
+});
+
+test('sendSetupLinkEmail leaves Silo out while Plex is active', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({ sendMail: async (payload) => messages.push(payload) });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'plex', label: 'Plex', appUrl: 'https://app.plex.tv/' });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  await emailService.sendSetupLinkEmail(
+    { to: 'invitee@example.com', setupUrl: 'https://hub.example.com/share/t', courtesyAccess: true },
+    SMTP_SETTINGS
+  );
+  assert.doesNotMatch(messages[0].text, /Silo/);
+  assert.match(messages[0].text, /connect Plex/);
 });
