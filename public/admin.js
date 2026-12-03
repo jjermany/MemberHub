@@ -1905,7 +1905,7 @@
           if (
             parent &&
             !parent.closest(
-              "script, style, [data-media-provider='plex'], #integration-mediaServer, #media-server-move"
+              "script, style, [data-media-provider='plex'], [data-keep-server-name], #integration-mediaServer, #media-server-move"
             )
           ) {
             let entry = serverNameTextCache.get(node);
@@ -3764,7 +3764,7 @@
       function getDonorAccessType(donor) {
         const status = (donor.status || 'pending').toLowerCase();
         if (donor.hadPreexistingAccess) {
-          return { key: 'import', label: `${serverName()} import` };
+          return { key: 'import', label: 'Plex import' };
         }
         if (donor.courtesyAccess) {
           return { key: 'courtesy', label: 'Courtesy' };
@@ -3833,7 +3833,7 @@
 
       function getDonorSourceLabel(donor) {
         if (donor.hadPreexistingAccess) {
-          return `${serverName()} import`;
+          return 'Plex import';
         }
         if (donor.courtesyAccess) {
           return 'Courtesy grant';
@@ -4236,6 +4236,8 @@
           renderDonorStatusPill(statusEl, donor);
 
           const sourceLabel = getDonorSourceLabel(donor);
+          // "Plex import" names where the member came from, not the active server.
+          sourceEl.dataset.keepServerName = '';
           sourceEl.textContent = sourceLabel;
           sourceEl.hidden = !sourceLabel;
           setupStateEl.textContent = donor.hasPassword ? '' : 'Setup required';
