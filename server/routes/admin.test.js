@@ -2628,3 +2628,24 @@ test('an admin choosing libraries for a waiting member sends their invite', asyn
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].librarySectionIds, ['2']);
 });
+
+const mediaMigrationService = require('../services/media-migration');
+
+test('moving members passes the chosen subscriber ids to the move', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const calls = [];
+  stubModule(t, mediaMigrationService, 'runMove', async (target, options) => {
+    calls.push({ target, options });
+    return { target, switched: false, invited: 1, skipped: 2 };
+  });
+
+  const response = await agent.request('/api/admin/media-server/move', {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrfToken },
+    body: { target: 'silo', donorIds: [4, 7] },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [{ target: 'silo', options: { donorIds: [4, 7] } }]);
+});

@@ -2257,7 +2257,8 @@ router.post(
   requireAdmin,
   asyncHandler(async (req, res) => {
     try {
-      const summary = await mediaMigration.runMove(req.body && req.body.target);
+      const body = req.body || {};
+      const summary = await mediaMigration.runMove(body.target, { donorIds: body.donorIds });
       return res.json({
         summary,
         mediaServer: plexService.getProviderInfo(),

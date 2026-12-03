@@ -169,12 +169,16 @@ changes where *new* invites and revocations go. To bring existing members
 along, use **Move members to Silo** (or **Move members to Plex**) under
 **Integrations → Move members**:
 
-- It shows a preview first: how many members will be invited, how many are
-  already on the target server or have a pending invite, and anyone skipped
-  for lack of an email address.
-- On confirm it makes the target server active, then invites every member
-  with paid, trial, or courtesy access who isn't on it yet. Member Hub emails
-  Silo claim links; Plex sends its own invite emails.
+- It shows a preview first: how many members are already on the target
+  server or have a pending invite, anyone skipped for lack of an email
+  address, and a checklist of everyone who could be invited.
+- The checklist starts with the members who have access on your current
+  server ticked. Members who are entitled but never joined (for example, paid
+  but never accepted) start unticked. Use **All**, **None**, **Only current**,
+  or the filter to change who is invited.
+- On confirm it makes the target server active, then invites the ticked
+  members. Member Hub emails Silo claim links; Plex sends its own invite
+  emails. Anyone you left unticked can be invited by moving again.
 - Access on the old server is **not** removed, so members keep watching while
   they accept. Cancellations still revoke access on both servers.
 - If the target server can't be reached, nothing changes. The move is safe to

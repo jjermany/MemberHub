@@ -15,6 +15,10 @@
  * The target server's own member and pending-invite lists are the source of
  * truth for "already there", so re-running a move is safe: members who
  * already have access or a pending invite are skipped.
+ *
+ * The admin picks who is invited: the preview lists every candidate, marked
+ * with whether they have access on the server they are moving from, and
+ * runMove invites only the chosen ids (everyone, when no list is given).
  */
 
 const mediaServer = require('./media-server');
@@ -81,6 +85,35 @@ async function planMove(target) {
   return { id, label, provider, plan };
 }
 
+/**
+ * Marks each member to invite with whether they have access on the server
+ * they are moving from. `null` when that server is not set up or cannot be
+ * read, so the admin is not told something we do not know.
+ */
+async function listCandidates(plan, id) {
+  const sourceId = otherProvider(id);
+  const source = mediaServer.getProviderById(sourceId);
+  const sourceLabel = settingsStore.MEDIA_SERVER_PROVIDERS[sourceId].label;
+  let context = null;
+  try {
+    if (source && source.isConfigured()) {
+      const loaded = await loadPlexContext({ logContext: `members on ${sourceLabel}`, provider: source });
+      if (loaded.configured && !loaded.error) context = loaded;
+    }
+  } catch (err) {
+    context = null;
+  }
+  const candidates = plan.toInvite.map((donor) => ({
+    donorId: donor.id,
+    name: donor.name || '',
+    email: donor.email,
+    hasCurrentAccess: context
+      ? annotateDonorWithPlex({ ...donor, invites: [] }, context).plexShared
+      : null,
+  }));
+  return { sourceLabel, sourceChecked: Boolean(context), candidates };
+}
+
 function countPlan(plan) {
   return {
     toInvite: plan.toInvite.length,
@@ -97,6 +130,7 @@ async function previewMove(target) {
     label,
     activeProvider: settingsStore.getMediaServerSettings().provider,
     counts: countPlan(plan),
+    ...(await listCandidates(plan, id)),
   };
 }
 
@@ -154,12 +188,22 @@ async function inviteDonor(donor, { id, label, provider }) {
   return { outcome: 'invited', emailError };
 }
 
+function parseDonorIds(donorIds) {
+  if (donorIds === undefined || donorIds === null) return null;
+  if (!Array.isArray(donorIds)) {
+    throw httpError(400, 'Send the members to move as a list of subscriber ids.');
+  }
+  return new Set(donorIds.map(Number).filter(Number.isInteger));
+}
+
 /**
  * Switches the active server to `target` and invites members who are not on
- * it yet. Members are processed one at a time: invitation endpoints should
- * not be hammered, and Silo invitations must never be retried.
+ * it yet: all of them, or only `donorIds` when given (the rest are counted
+ * as skipped). Members are processed one at a time: invitation endpoints
+ * should not be hammered, and Silo invitations must never be retried.
  */
-async function runMove(target) {
+async function runMove(target, { donorIds } = {}) {
+  const chosen = parseDonorIds(donorIds);
   if (moveInProgress) {
     throw httpError(409, 'A member move is already running. Wait for it to finish.');
   }
@@ -167,6 +211,8 @@ async function runMove(target) {
   try {
     const planned = await planMove(target);
     const { id, label, plan } = planned;
+    const toInvite = chosen ? plan.toInvite.filter((donor) => chosen.has(donor.id)) : plan.toInvite;
+    const skipped = plan.toInvite.length - toInvite.length;
     // Both catalogs are needed to match picks by title.
     await memberLibraries.ensureCatalog(id);
     await memberLibraries.ensureCatalog(otherProvider(id));
@@ -181,7 +227,7 @@ async function runMove(target) {
     let reactivated = 0;
     const failures = [];
     const emailFailures = [];
-    for (const donor of plan.toInvite) {
+    for (const donor of toInvite) {
       try {
         // eslint-disable-next-line no-await-in-loop
         const { outcome, emailError } = await inviteDonor(donor, planned);
@@ -209,6 +255,7 @@ async function runMove(target) {
       reactivated,
       alreadyThere: counts.alreadyThere,
       pending: counts.pending,
+      skipped,
       failed: failures.length,
       emailFailed: emailFailures.length,
     };

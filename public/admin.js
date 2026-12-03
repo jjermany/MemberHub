@@ -6877,7 +6877,6 @@
         return [
           ...countLines([
             [activeProvider !== target, `${label} becomes the active server.`],
-            [counts.toInvite, `${plural(counts.toInvite, 'member')} will be invited to ${label}.`],
             [!counts.toInvite, `Every member with access is already on ${label} or has a pending invite.`],
             [counts.alreadyThere, `${plural(counts.alreadyThere, 'member')} already on ${label}.`],
             [counts.pending, `${plural(counts.pending, 'member')} already invited.`],
@@ -6899,6 +6898,10 @@
             [summary.reactivated, `${plural(summary.reactivated, 'existing account')} re-enabled.`],
             [summary.alreadyThere, `${plural(summary.alreadyThere, 'member')} already on ${label}.`],
             [summary.pending, `${plural(summary.pending, 'member')} already had a pending invite.`],
+            [
+              summary.skipped,
+              `${plural(summary.skipped, 'member')} not selected. Move again to invite them later.`,
+            ],
           ]),
           ...summary.missingEmail.map(
             (item) => `Skipped ${item.name || `subscriber #${item.donorId}`}: no email address.`
@@ -6912,22 +6915,169 @@
 
       const mediaServerMove = document.getElementById('media-server-move');
 
+      /**
+       * The move confirmation: a checklist of members to invite, with those
+       * who have access on the current server ticked. Resolves to the chosen
+       * subscriber ids, or null when cancelled.
+       */
+      function showMoveMembersModal(preview) {
+        const { label, target, activeProvider, sourceLabel, sourceChecked } = preview;
+        const candidates = Array.isArray(preview.candidates) ? preview.candidates : [];
+        const groups = sourceChecked
+          ? [
+              {
+                title: `Have access on ${sourceLabel} now`,
+                checked: true,
+                members: candidates.filter((item) => item.hasCurrentAccess),
+              },
+              {
+                title: `No access on ${sourceLabel} yet`,
+                hint: 'Entitled to access but never joined. Tick anyone you want invited.',
+                checked: false,
+                members: candidates.filter((item) => !item.hasCurrentAccess),
+              },
+            ]
+          : [
+              {
+                title: 'Members to invite',
+                hint: `Could not check who is on ${sourceLabel} right now, so everyone is ticked.`,
+                checked: true,
+                members: candidates,
+              },
+            ];
+
+        const rowMarkup = (item, checked) => `
+          <label class="move-member" data-search="${escapeHtml(`${item.name} ${item.email}`.toLowerCase())}">
+            <input type="checkbox" value="${escapeHtml(String(item.donorId))}" ${checked ? 'checked' : ''} />
+            <span class="move-member-name">${escapeHtml(item.name || item.email)}</span>
+            ${item.name ? `<span class="move-member-email">${escapeHtml(item.email)}</span>` : ''}
+          </label>`;
+        const groupMarkup = groups
+          .filter((group) => group.members.length)
+          .map(
+            (group) => `
+              <fieldset class="move-group">
+                <legend>${escapeHtml(group.title)} (${group.members.length})</legend>
+                ${group.hint ? `<p class="move-group-hint">${escapeHtml(group.hint)}</p>` : ''}
+                ${group.members.map((item) => rowMarkup(item, group.checked)).join('')}
+              </fieldset>`
+          )
+          .join('');
+        const pickerMarkup = candidates.length
+          ? `
+            <div class="move-picker">
+              <div class="move-picker-tools">
+                <strong>Choose who to invite to ${escapeHtml(label)}</strong>
+                <span class="move-picker-buttons">
+                  <button type="button" class="secondary move-select" data-move-select="all">All</button>
+                  <button type="button" class="secondary move-select" data-move-select="none">None</button>
+                  ${sourceChecked ? `<button type="button" class="secondary move-select" data-move-select="current">Only current</button>` : ''}
+                </span>
+              </div>
+              ${candidates.length > 8 ? '<input type="search" class="move-filter" placeholder="Filter by name or email" aria-label="Filter members" />' : ''}
+              <div class="move-list">${groupMarkup}</div>
+            </div>`
+          : '';
+
+        return new Promise((resolve) => {
+          const backdrop = document.createElement('div');
+          backdrop.className = 'confirm-backdrop';
+          backdrop.setAttribute('role', 'dialog');
+          backdrop.setAttribute('aria-modal', 'true');
+          backdrop.setAttribute('aria-labelledby', 'move-modal-title');
+          backdrop.innerHTML = `
+            <div class="confirm-panel move-panel">
+              <div>
+                <h3 id="move-modal-title">${escapeHtml(`Move members to ${label}?`)}</h3>
+                <p>${escapeHtml(describeMovePreview(preview))}</p>
+              </div>
+              ${pickerMarkup}
+              <div class="confirm-actions">
+                <button type="button" class="secondary confirm-cancel">Cancel</button>
+                <button type="button" class="primary confirm-ok"></button>
+              </div>
+            </div>`;
+
+          const boxes = () => [...backdrop.querySelectorAll('.move-list input[type="checkbox"]')];
+          const okButton = backdrop.querySelector('.confirm-ok');
+          const switching = activeProvider !== target;
+          const updateButton = () => {
+            const count = boxes().filter((box) => box.checked).length;
+            if (count) {
+              okButton.textContent = `Invite ${plural(count, 'member')}`;
+            } else {
+              okButton.textContent = switching ? `Switch to ${label} only` : 'Nothing to do';
+            }
+            okButton.disabled = !count && !switching;
+          };
+
+          let settled = false;
+          const cleanup = (result) => {
+            if (settled) return;
+            settled = true;
+            if (window.PlexDonateA11y) window.PlexDonateA11y.deactivateDialog(backdrop);
+            backdrop.remove();
+            resolve(result);
+          };
+
+          backdrop.addEventListener('change', updateButton);
+          backdrop.querySelectorAll('[data-move-select]').forEach((button) => {
+            button.addEventListener('click', () => {
+              const mode = button.dataset.moveSelect;
+              const current = new Set(
+                candidates.filter((item) => item.hasCurrentAccess).map((item) => String(item.donorId))
+              );
+              boxes().forEach((box) => {
+                box.checked = mode === 'all' || (mode === 'current' && current.has(box.value));
+              });
+              updateButton();
+            });
+          });
+          const filter = backdrop.querySelector('.move-filter');
+          if (filter) {
+            filter.addEventListener('input', () => {
+              const query = filter.value.trim().toLowerCase();
+              backdrop.querySelectorAll('.move-member').forEach((row) => {
+                row.hidden = Boolean(query) && !row.dataset.search.includes(query);
+              });
+            });
+          }
+          backdrop.querySelector('.confirm-cancel').addEventListener('click', () => cleanup(null));
+          okButton.addEventListener('click', () =>
+            cleanup(boxes().filter((box) => box.checked).map((box) => Number(box.value)))
+          );
+          backdrop.addEventListener('click', (e) => {
+            if (e.target === backdrop) cleanup(null);
+          });
+          backdrop.addEventListener('keydown', (e) => {
+            if (window.PlexDonateA11y) window.PlexDonateA11y.handleDialogKeydown(e, backdrop, () => cleanup(null));
+            else if (e.key === 'Escape') cleanup(null);
+          });
+
+          updateButton();
+          document.body.appendChild(backdrop);
+          const focusTarget = backdrop.querySelector('.confirm-cancel');
+          if (window.PlexDonateA11y) window.PlexDonateA11y.activateDialog(backdrop, focusTarget);
+          else focusTarget.focus();
+        });
+      }
+
       async function moveMembers(target) {
         const label = MEDIA_SERVER_LABELS[target] || target;
         setFormStatus(mediaServerMove, `Checking ${label} members…`);
         const preview = await api(`/api/admin/media-server/move?target=${encodeURIComponent(target)}`);
         setFormStatus(mediaServerMove, '');
-        const confirmed = await showConfirmModal(`Move members to ${label}?`, describeMovePreview(preview), {
-          confirmLabel: `Move to ${label}`,
-          tone: 'primary',
-        });
-        if (!confirmed) {
+        const donorIds = await showMoveMembersModal(preview);
+        if (!donorIds) {
           return;
         }
-        setFormStatus(mediaServerMove, `Moving members to ${label}. This can take a minute…`);
+        setFormStatus(
+          mediaServerMove,
+          donorIds.length ? `Moving members to ${label}. This can take a minute…` : `Switching to ${label}…`
+        );
         const { summary } = await api('/api/admin/media-server/move', {
           method: 'POST',
-          body: { target },
+          body: { target, donorIds },
         });
         const problems = summary.failed + summary.emailFailed;
         setFormStatus(

@@ -226,3 +226,86 @@ test('a member whose picks do not exist on the target gets its defaults', async 
   assert.deepEqual(payloads[0].libraryIds, ['lib_m']);
   assert.equal(getDonorById(member.id).librarySelection.silo, undefined);
 });
+
+test('preview lists who would be invited, marking who has access on the current server', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  const onPlex = createDonor({ email: 'onplex@example.com', name: 'On Plex', status: 'active' });
+  const notOnPlex = createDonor({ email: 'paid@example.com', name: 'Paid Only', status: 'active' });
+  createDonor({ email: 'there@example.com', name: 'There', status: 'active' });
+  fakeServer(t, silo, { members: ['there@example.com'] });
+  fakeServer(t, plex, { members: ['onplex@example.com', 'there@example.com'] });
+
+  const preview = await mediaMigration.previewMove('silo');
+  assert.equal(preview.sourceLabel, 'Plex');
+  assert.equal(preview.sourceChecked, true);
+  const byId = Object.fromEntries(preview.candidates.map((c) => [c.donorId, c]));
+  assert.deepEqual(Object.keys(byId).map(Number).sort(), [onPlex.id, notOnPlex.id].sort());
+  assert.equal(byId[onPlex.id].hasCurrentAccess, true);
+  assert.equal(byId[onPlex.id].email, 'onplex@example.com');
+  assert.equal(byId[onPlex.id].name, 'On Plex');
+  assert.equal(byId[notOnPlex.id].hasCurrentAccess, false);
+});
+
+test('preview marks current access as unknown when the current server cannot be read', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  createDonor({ email: 'new@example.com', name: 'New', status: 'active' });
+  fakeServer(t, silo, {});
+  fakeServer(t, plex, { fail: true });
+
+  const preview = await mediaMigration.previewMove('silo');
+  assert.equal(preview.sourceChecked, false);
+  assert.equal(preview.candidates.length, 1);
+  assert.equal(preview.candidates[0].hasCurrentAccess, null);
+});
+
+test('a move with chosen members invites only them and counts the rest as skipped', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const chosen = createDonor({ email: 'chosen@example.com', name: 'Chosen', status: 'active' });
+  const left = createDonor({ email: 'left@example.com', name: 'Left', status: 'active' });
+  fakeServer(t, silo, {});
+  const invited = [];
+  stub(t, silo, 'createInvite', async ({ email }) => {
+    invited.push(email);
+    return { inviteId: 'silo-invite:3', inviteUrl: 'https://silo.example.com/c', status: 'pending', invitedAt: new Date().toISOString() };
+  });
+  stub(t, emailService, 'sendInviteEmail', async () => {});
+
+  const summary = await mediaMigration.runMove('silo', { donorIds: [chosen.id] });
+  assert.deepEqual(invited, ['chosen@example.com']);
+  assert.equal(summary.invited, 1);
+  assert.equal(summary.skipped, 1);
+  assert.equal(listInvitesForDonor(left.id).length, 0);
+});
+
+test('a move with no members chosen only switches the active server', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  createDonor({ email: 'new@example.com', name: 'New', status: 'active' });
+  fakeServer(t, silo, {});
+  let called = false;
+  stub(t, silo, 'createInvite', async () => {
+    called = true;
+  });
+
+  const summary = await mediaMigration.runMove('silo', { donorIds: [] });
+  assert.equal(called, false);
+  assert.equal(summary.switched, true);
+  assert.equal(summary.skipped, 1);
+  assert.equal(settingsStore.getMediaServerSettings().provider, 'silo');
+});
+
+test('a move rejects a member list that is not a list', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  fakeServer(t, silo, {});
+  await assert.rejects(
+    () => mediaMigration.runMove('silo', { donorIds: 'everyone' }),
+    (err) => err.statusCode === 400 && /members to move/.test(err.message)
+  );
+  assert.equal(settingsStore.getMediaServerSettings().provider, 'plex');
+});
