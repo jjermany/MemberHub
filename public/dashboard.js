@@ -1083,7 +1083,15 @@ const state = {
             tvList.append(item);
           });
           card.append(tvList);
-          card.append(make('h3', 'silo-welcome-heading', 'Sign in'), make('p', 'muted small', welcome.signIn));
+          const signIn = welcome.signIn && typeof welcome.signIn === 'object' ? welcome.signIn : null;
+          if (signIn) {
+            card.append(make('h3', 'silo-welcome-heading', 'Sign in'), make('p', 'muted small', signIn.intro));
+            const details = make('dl', 'silo-welcome-signin');
+            (Array.isArray(signIn.details) ? signIn.details : []).forEach((row) => {
+              details.append(make('dt', '', row.label), make('dd', '', row.value));
+            });
+            card.append(details, make('p', 'muted small', signIn.help));
+          }
           card.classList.remove('hidden');
         });
       }

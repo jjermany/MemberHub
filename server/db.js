@@ -306,6 +306,20 @@ function ensureDonorLibrarySelectionColumn() {
   }
 }
 
+/**
+ * `ready_email_sent_at` records the "You're all set" email sent once a member
+ * has created their Silo account (services/silo-ready.js). Invites that exist
+ * when the column is added are marked sent, so members who joined before the
+ * email existed are never sent it.
+ */
+function ensureInviteReadyEmailColumn() {
+  const columns = db.prepare("PRAGMA table_info('invites')").all();
+  if (!columns.some((column) => column.name === 'ready_email_sent_at')) {
+    db.exec('ALTER TABLE invites ADD COLUMN ready_email_sent_at TEXT');
+    db.exec('UPDATE invites SET ready_email_sent_at = CURRENT_TIMESTAMP');
+  }
+}
+
 function ensureProspectsTableColumns() {
   const columns = db.prepare("PRAGMA table_info('prospects')").all();
   if (columns.length === 0) {
@@ -645,6 +659,7 @@ ensureInviteLinksSupportsProspects();
 ensureInviteLinkSessionTokens();
 ensureInviteLinkExpirationColumns();
 ensureInvitePlexColumns();
+ensureInviteReadyEmailColumn();
 ensureSupportTables();
 
 /**
@@ -1015,6 +1030,17 @@ const statements = {
      WHERE id = @id`
   ),
   getInviteById: db.prepare('SELECT * FROM invites WHERE id = ?'),
+  listInvitesAwaitingReadyEmail: db.prepare(
+    `SELECT * FROM invites
+     WHERE plex_invite_id LIKE 'silo-invite:%'
+       AND revoked_at IS NULL
+       AND ready_email_sent_at IS NULL
+       AND created_at >= datetime('now', '-30 days')
+     ORDER BY id`
+  ),
+  updateInviteReadyEmailSent: db.prepare(
+    `UPDATE invites SET ready_email_sent_at = CURRENT_TIMESTAMP WHERE id = ?`
+  ),
   getLatestInviteForDonor: db.prepare(
     `SELECT * FROM invites
      WHERE donor_id = ?
@@ -1334,6 +1360,7 @@ function mapInvite(row) {
       ? row.created_by
       : 'unknown',
     createdAt: row.created_at,
+    readyEmailSentAt: row.ready_email_sent_at || null,
   };
 }
 
@@ -1806,6 +1833,19 @@ function updateInvitePlexDetails(
   });
 
   return mapInvite(statements.getInviteById.get(inviteId));
+}
+
+function getInviteById(inviteId) {
+  return mapInvite(statements.getInviteById.get(inviteId));
+}
+
+/** Silo invites from the last 30 days still waiting for the "all set" email. */
+function listInvitesAwaitingReadyEmail() {
+  return statements.listInvitesAwaitingReadyEmail.all().map(mapInvite);
+}
+
+function markInviteReadyEmailSent(inviteId) {
+  statements.updateInviteReadyEmailSent.run(inviteId);
 }
 
 function markInviteEmailSent(inviteId) {
@@ -2858,6 +2898,9 @@ module.exports = {
   createInvite,
   markInviteEmailSent,
   revokeInvite,
+  getInviteById,
+  listInvitesAwaitingReadyEmail,
+  markInviteReadyEmailSent,
   markPlexRevoked,
   getLatestInviteForDonor,
   getLatestActiveInviteForDonor,

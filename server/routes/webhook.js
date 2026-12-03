@@ -994,6 +994,10 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
           await emailService.sendInviteEmail({
             // Notification email goes to billing/contact email by product behavior.
             to: contactEmail,
+            username:
+              reinviteAction === 'recreate_invite'
+                ? plexInviteEmail
+                : recreatedInvite.recipientEmail || plexInviteEmail,
             inviteUrl: autoEmailInviteUrl,
             name: donor.name,
             subscriptionId: donor.subscriptionId,
@@ -1043,6 +1047,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
           await emailService.sendInviteEmail({
             // Notification email goes to billing/contact email by product behavior.
             to: contactEmail,
+            username: invite.recipientEmail || plexInviteEmail,
             inviteUrl: existingEmailUrl,
             name: donor.name,
             subscriptionId: donor.subscriptionId,
@@ -1135,6 +1140,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       await emailService.sendInviteEmail({
         // Notification email goes to billing/contact email by product behavior.
         to: contactEmail,
+        username: plexInviteEmail,
         inviteUrl: inviteRecord.inviteUrl,
         name: donor.name,
         subscriptionId: donor.subscriptionId,

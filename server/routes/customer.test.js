@@ -994,7 +994,7 @@ test('dashboard continues the six-step supporter onboarding journey', () => {
     /id="dashboard-tabpanel-settings"[\s\S]*id="libraries-card"[\s\S]*id="password-panel"/
   );
   assert.match(html, /id="libraries-card-status" class="status-text" role="status"/);
-  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-tv-20261203/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-signin-20261203/);
   const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.js'), 'utf8');
   // Picks save through the customer API; a trial refused for missing picks
   // sends the member to the library step instead of showing an error.
@@ -1507,10 +1507,13 @@ test('with Silo active the dashboard sends the Silo welcome and hides Overseerr'
   settingsStore.updateGroup('app', { overseerrBaseUrl: 'https://requests.example.com' });
 
   await withTestServer(async (client) => {
-    await signedInMember(client, { status: 'active' });
+    const donor = await signedInMember(client, { status: 'active' });
     const body = await (await client.request('/customer/session')).json();
     assert.equal(body.siloWelcome.title, 'Welcome to Silo');
-    assert.match(body.siloWelcome.signIn, /https:\/\/silo\.example\.com/);
+    assert.deepEqual(body.siloWelcome.signIn.details.slice(0, 2), [
+      { label: 'Server', value: 'https://silo.example.com' },
+      { label: 'Username', value: `${donor.email} (your email)` },
+    ]);
     assert.equal(body.siloWelcome.apps.length, 2);
     assert.equal(body.integrations.overseerr.enabled, false);
   });
@@ -1525,5 +1528,23 @@ test('with Plex active the dashboard has no Silo welcome', async (t) => {
     await signedInMember(client, { status: 'active' });
     const body = await (await client.request('/customer/session')).json();
     assert.equal(body.siloWelcome, null);
+  });
+});
+
+test('the Silo portal card ignores the address on an old Plex invite', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  settingsStore.updateGroup('silo', { baseUrl: 'https://silo.example.com' });
+
+  await withTestServer(async (client) => {
+    const donor = await signedInMember(client, { status: 'active' });
+    createInvite({ donorId: donor.id, inviteId: 'plex-777', inviteUrl: 'https://app.plex.tv/x', recipientEmail: 'old.plex@example.com' });
+    let body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloWelcome.signIn.details[1].value, `${donor.email} (your email)`);
+
+    createInvite({ donorId: donor.id, inviteId: 'silo-invite:5', inviteUrl: 'https://silo.example.com/invite#t', recipientEmail: 'bound@example.com' });
+    body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloWelcome.signIn.details[1].value, 'bound@example.com (your email)');
   });
 });

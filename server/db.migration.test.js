@@ -100,3 +100,31 @@ test('legacy databases migrate invite links and donors', (t) => {
     session_token: 'legacy-session',
   });
 });
+
+test('existing invites are marked as already sent the Silo ready email', (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-ready-'));
+  const dbFile = path.join(tempDir, 'existing.db');
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+  // A database from before the column existed, holding an accepted Silo invite.
+  const seed = `
+    const { db } = require('./server/db');
+    db.prepare("INSERT INTO donors (email, status) VALUES ('old@example.com', 'active')").run();
+    db.prepare("INSERT INTO invites (donor_id, plex_invite_id, recipient_email) VALUES (1, 'silo-invite:1', 'old@example.com')").run();
+    db.exec('ALTER TABLE invites DROP COLUMN ready_email_sent_at');
+    db.close();
+  `;
+  const env = { ...process.env, NODE_ENV: 'test', DATABASE_FILE: dbFile };
+  const cwd = path.resolve(__dirname, '..');
+  const seeded = spawnSync(process.execPath, ['-e', seed], { cwd, env, encoding: 'utf8' });
+  assert.equal(seeded.status, 0, seeded.stderr);
+
+  const check = `
+    const { listInvitesAwaitingReadyEmail, db } = require('./server/db');
+    console.log(JSON.stringify({ awaiting: listInvitesAwaitingReadyEmail().length }));
+    db.close();
+  `;
+  const child = spawnSync(process.execPath, ['-e', check], { cwd, env, encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout.trim().split('\n').pop()), { awaiting: 0 });
+});

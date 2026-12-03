@@ -196,6 +196,16 @@ and the server address to sign in with. The Overseerr card is hidden, since
 requests happen in the Silo app. The text and app links live in
 `server/utils/silo-welcome.js`.
 
+**Signing in to Silo.** Silo makes the invited email address the account's
+username, and the member chooses only a password when they create the
+account, so Member Hub never holds a password to send. Instead the welcome
+email and portal card spell out what to type: the server address (the Silo
+**Server URL**, so it must be the public address), their username, and that
+the password is the one they chose. About ten minutes after a member creates
+their account, Member Hub emails them **"You're all set on Silo"** with the
+same sign-in details and the app links, once. Members who joined before this
+email existed are not sent it.
+
 How it maps:
 
 - A new member gets a Silo invitation bound to their email. If that email
