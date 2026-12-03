@@ -22,6 +22,25 @@ const SILO_APPS = [
   },
 ];
 
+// TVs: how to find the app on each, plus a store link where we have one.
+// Add a `url` here when a store page is available.
+const SILO_TV_APPS = [
+  {
+    device: 'Apple TV',
+    store: 'App Store',
+    search: 'Silo Media Player',
+    url: 'https://apps.apple.com/us/app/silo-media-player/id6784878771',
+  },
+  {
+    device: 'Android TV and Google TV',
+    store: 'Play Store',
+    search: 'Silo',
+    url: 'https://play.google.com/store/apps/details?id=org.siloserver.silo',
+  },
+  { device: 'Roku', store: 'Roku Channel Store', search: 'Silo', url: '' },
+  { device: 'Fire TV', store: 'Amazon Appstore', search: 'Silo', url: '' },
+];
+
 function buildSiloWelcome({ serverUrl = '' } = {}) {
   const address = String(serverUrl || '').trim().replace(/\/+$/, '');
   return {
@@ -38,7 +57,10 @@ function buildSiloWelcome({ serverUrl = '' } = {}) {
       },
     ],
     apps: SILO_APPS.map((app) => ({ ...app })),
-    tv: 'On Apple TV, search “Silo Media Player” in the App Store. On Android TV or Google TV, search “Silo” in the Play Store.',
+    tv: SILO_TV_APPS.map((tv) => ({
+      ...tv,
+      text: `${tv.device}: search “${tv.search}” in the ${tv.store}.`,
+    })),
     signIn: address
       ? `Open the app, enter ${address}, and sign in with your Silo username or email and password.`
       : 'Open the app, enter the server address we gave you, and sign in with your Silo username or email and password.',
@@ -46,4 +68,4 @@ function buildSiloWelcome({ serverUrl = '' } = {}) {
   };
 }
 
-module.exports = { buildSiloWelcome, SILO_APPS };
+module.exports = { buildSiloWelcome, SILO_APPS, SILO_TV_APPS };

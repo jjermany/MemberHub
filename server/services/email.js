@@ -631,7 +631,8 @@ function buildSiloInviteEmail({ inviteUrl, name, subscriptionId, serverUrl, dash
     `1. Create your Silo account: ${inviteUrl}`,
     '2. Get the app:',
     ...welcome.apps.map((app) => `   ${app.devices}: ${app.url}`),
-    `   ${welcome.tv}`,
+    '   On your TV:',
+    ...welcome.tv.map((tv) => `   - ${tv.text}${tv.url ? ` ${tv.url}` : ''}`),
     `3. ${welcome.signIn}`,
     ...(dashboardTextLine ? ['', dashboardTextLine] : []),
     '',
@@ -656,6 +657,16 @@ function buildSiloInviteEmail({ inviteUrl, name, subscriptionId, serverUrl, dash
         )} <span style="font-weight:400;opacity:0.8;">· ${escapeHtml(app.devices)}</span></a>`
     )
     .join('');
+  const tvItemsHtml = welcome.tv
+    .map((tv) => {
+      const store = tv.url
+        ? `<a href="${escapeHtml(tv.url)}" style="color:#2563eb;text-decoration:underline;">${escapeHtml(tv.store)}</a>`
+        : escapeHtml(tv.store);
+      return `<li style="margin:0 0 4px;"><strong>${escapeHtml(tv.device)}:</strong> search “${escapeHtml(
+        tv.search
+      )}” in the ${store}.</li>`;
+    })
+    .join('');
   const stepStyle = 'margin:0 0 6px;font-weight:700;color:#0f172a;';
   const bodyHtml =
     featuresHtml +
@@ -664,7 +675,8 @@ function buildSiloInviteEmail({ inviteUrl, name, subscriptionId, serverUrl, dash
     buildEmailActionButtonHtml('Create your Silo account', inviteUrl, palette) +
     `<p style="${stepStyle}">2. Get the app</p>` +
     `<p style="margin:0 0 8px;text-align:center;">${appButtonsHtml}</p>` +
-    `<p style="margin:0 0 16px;color:#334155;">${escapeHtml(welcome.tv)}</p>` +
+    `<p style="margin:0 0 4px;color:#334155;">On your TV:</p>` +
+    `<ul style="margin:0 0 16px;padding-left:20px;color:#334155;">${tvItemsHtml}</ul>` +
     `<p style="${stepStyle}">3. Sign in</p>` +
     `<p style="margin:0 0 20px;color:#334155;">${escapeHtml(welcome.signIn)}</p>` +
     buildEmailDetailPanelHtml('Subscription details', [`Subscription ID: ${subscriptionId}`], palette) +
