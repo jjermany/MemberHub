@@ -187,6 +187,14 @@ along, use **Move members to Silo** (or **Move members to Plex**) under
   "Movies" on Plex becomes "movies" on Silo). Picks with no match are dropped;
   members with nothing that matches get the new server's defaults.
 
+**What members see on Silo.** While Silo is active, invite emails become a
+"Welcome to Silo" email and the member portal shows a matching card: Silo's
+built-in requests and Watch Party, App Store and Google Play buttons for the
+official Silo Media Player app, how to find it on Apple TV and Android TV,
+and the server address to sign in with. The Overseerr card is hidden, since
+requests happen in the Silo app. The text and app links live in
+`server/utils/silo-welcome.js`.
+
 How it maps:
 
 - A new member gets a Silo invitation bound to their email. If that email

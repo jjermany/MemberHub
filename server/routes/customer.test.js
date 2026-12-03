@@ -994,7 +994,7 @@ test('dashboard continues the six-step supporter onboarding journey', () => {
     /id="dashboard-tabpanel-settings"[\s\S]*id="libraries-card"[\s\S]*id="password-panel"/
   );
   assert.match(html, /id="libraries-card-status" class="status-text" role="status"/);
-  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=libraries-20261203/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-welcome-20261203/);
   const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.js'), 'utf8');
   // Picks save through the customer API; a trial refused for missing picks
   // sends the member to the library step instead of showing an error.
@@ -1496,5 +1496,34 @@ test('a Silo member whose invite is not accepted yet is told to save again after
     const saved = await client.request('/customer/libraries', { method: 'PUT', body: { libraryIds: ['a'] } });
     assert.equal(saved.status, 200);
     assert.match((await saved.json()).message, /save again after you accept/i);
+  });
+});
+
+test('with Silo active the dashboard sends the Silo welcome and hides Overseerr', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  settingsStore.updateGroup('silo', { baseUrl: 'https://silo.example.com' });
+  settingsStore.updateGroup('app', { overseerrBaseUrl: 'https://requests.example.com' });
+
+  await withTestServer(async (client) => {
+    await signedInMember(client, { status: 'active' });
+    const body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloWelcome.title, 'Welcome to Silo');
+    assert.match(body.siloWelcome.signIn, /https:\/\/silo\.example\.com/);
+    assert.equal(body.siloWelcome.apps.length, 2);
+    assert.equal(body.integrations.overseerr.enabled, false);
+  });
+});
+
+test('with Plex active the dashboard has no Silo welcome', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+
+  await withTestServer(async (client) => {
+    await signedInMember(client, { status: 'active' });
+    const body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloWelcome, null);
   });
 });

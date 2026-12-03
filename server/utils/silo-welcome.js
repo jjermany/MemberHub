@@ -1,0 +1,49 @@
+'use strict';
+
+/**
+ * The "Welcome to Silo" content shown to members when Silo is the active
+ * server: in the invite email (services/email.js) and on the member portal
+ * (routes/customer.js). One source, so both say the same thing.
+ *
+ * The app links are the official Silo Media L.L.C. store listings, kept here
+ * rather than in settings; update them here if they change.
+ */
+
+const SILO_APPS = [
+  {
+    store: 'App Store',
+    devices: 'iPhone and iPad',
+    url: 'https://apps.apple.com/us/app/silo-media-player/id6784878771',
+  },
+  {
+    store: 'Google Play',
+    devices: 'Android',
+    url: 'https://play.google.com/store/apps/details?id=org.siloserver.silo',
+  },
+];
+
+function buildSiloWelcome({ serverUrl = '' } = {}) {
+  const address = String(serverUrl || '').trim().replace(/\/+$/, '');
+  return {
+    title: 'Welcome to Silo',
+    intro: 'Silo is our new media server, with apps that have requests and Watch Party built right in.',
+    features: [
+      {
+        title: 'Request what’s missing',
+        text: 'Find a movie or show in Discover and tap Request. You can follow it until it’s ready to watch.',
+      },
+      {
+        title: 'Watch Party',
+        text: 'Start a Watch Party, invite friends, and everyone’s playback stays in sync.',
+      },
+    ],
+    apps: SILO_APPS.map((app) => ({ ...app })),
+    tv: 'On Apple TV, search “Silo Media Player” in the App Store. On Android TV or Google TV, search “Silo” in the Play Store.',
+    signIn: address
+      ? `Open the app, enter ${address}, and sign in with your Silo username or email and password.`
+      : 'Open the app, enter the server address we gave you, and sign in with your Silo username or email and password.',
+    serverUrl: address,
+  };
+}
+
+module.exports = { buildSiloWelcome, SILO_APPS };

@@ -49,6 +49,7 @@ const {
 } = require('../db');
 const settingsStore = require('../state/settings');
 const { getBranding } = require('../utils/branding');
+const { buildSiloWelcome } = require('../utils/silo-welcome');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
@@ -581,6 +582,8 @@ function buildDashboardResponse({
   } catch (err) {
     appSettings = {};
   }
+  const mediaServer = plexService.getProviderInfo();
+  const onSilo = mediaServer.id === 'silo';
   const overseerrUrlRaw =
     appSettings && appSettings.overseerrBaseUrl
       ? String(appSettings.overseerrBaseUrl).trim()
@@ -671,12 +674,14 @@ function buildDashboardResponse({
         ? nextInviteAvailableAt
         : null,
     announcement: sanitizeAnnouncement(announcementSettings),
-    mediaServer: plexService.getProviderInfo(),
+    mediaServer,
     libraries: donor && donor.id ? memberInvites.getLibrarySummarySync(donor) : null,
+    siloWelcome: onSilo ? buildSiloWelcome({ serverUrl: mediaServer.appUrl }) : null,
     integrations: {
+      // Silo's apps have requests built in, so Overseerr is not offered.
       overseerr: {
-        url: overseerrUrl,
-        enabled: Boolean(overseerrUrl),
+        url: onSilo ? '' : overseerrUrl,
+        enabled: !onSilo && Boolean(overseerrUrl),
       },
     },
   };

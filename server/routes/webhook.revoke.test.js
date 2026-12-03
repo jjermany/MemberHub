@@ -207,7 +207,7 @@ test('emails use the selected media server name', { concurrency: false }, async 
     { to: 'm@example.com', inviteUrl: 'https://silo.example.com/invite#t', name: 'M', subscriptionId: 'I-1' },
     smtp
   );
-  assert.equal(sent[0].subject, 'Your Silo access invite');
+  assert.equal(sent[0].subject, 'Welcome to Silo');
   assert.doesNotMatch(sent[0].text, /\bPlex\b/);
   assert.match(sent[0].text, /invite#t/);
 });

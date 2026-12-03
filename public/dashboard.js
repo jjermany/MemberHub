@@ -1028,6 +1028,49 @@ const state = {
         }
       }
 
+      /** The "Welcome to Silo" card: features, app links, and how to sign in. */
+      function renderSiloWelcome(welcome) {
+        document.querySelectorAll('[data-silo-welcome]').forEach((card) => {
+          card.replaceChildren();
+          if (!welcome || !welcome.title) {
+            card.classList.add('hidden');
+            return;
+          }
+          const make = (tag, className, text) => {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text) node.textContent = text;
+            return node;
+          };
+          const title = make('h2', 'section-title', welcome.title);
+          title.id = card.getAttribute('aria-labelledby') || '';
+          card.append(title, make('p', 'muted', welcome.intro));
+
+          const features = make('ul', 'silo-welcome-features');
+          (welcome.features || []).forEach((feature) => {
+            const item = make('li');
+            item.append(make('strong', '', feature.title), make('span', 'muted small', feature.text));
+            features.append(item);
+          });
+          card.append(features);
+
+          card.append(make('h3', 'silo-welcome-heading', 'Get the app'));
+          const apps = make('div', 'silo-welcome-apps');
+          (welcome.apps || []).forEach((app) => {
+            if (!/^https:\/\//.test(String(app.url || ''))) return;
+            const link = make('a', 'button-link button-secondary');
+            link.href = app.url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.append(make('strong', '', app.store), make('span', 'silo-welcome-devices', app.devices));
+            apps.append(link);
+          });
+          card.append(apps, make('p', 'muted small', welcome.tv));
+          card.append(make('h3', 'silo-welcome-heading', 'Sign in'), make('p', 'muted small', welcome.signIn));
+          card.classList.remove('hidden');
+        });
+      }
+
       function renderOverseerrIntegration(integrations) {
         if (!overseerrSection) {
           return;
@@ -2625,6 +2668,7 @@ const state = {
           : state.announcement;
         renderAnnouncementBanner(announcementPayload);
         renderOverseerrIntegration(data && data.integrations);
+        renderSiloWelcome(data && data.authenticated ? data.siloWelcome : null);
 
         if (!data || !data.authenticated) {
           loginPanel.classList.remove('hidden');
