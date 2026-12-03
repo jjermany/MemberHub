@@ -18,6 +18,7 @@ const {
   setDonorPreexistingAccess,
 } = require('../db');
 const plexService = require('../services/media-server');
+const memberLibraries = require('../services/member-libraries');
 const plexProvider = require('../services/plex');
 const siloProvider = require('../services/silo');
 const emailService = require('../services/email');
@@ -762,6 +763,21 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
     return;
   }
 
+  const providerId = plexService.getProviderId();
+  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
+    // The invite is created when the member saves their library picks.
+    logger.info('Skipping automatic invite: member has not chosen libraries yet', {
+      donorId: donor.id,
+    });
+    logEvent('invite.auto.skipped', {
+      donorId: donor.id,
+      subscriptionId: donor.subscriptionId,
+      reason: 'libraries_not_chosen',
+      ...inviteEmailDiagnostics,
+    });
+    return;
+  }
+
   if (requiresPlexRelink(donor)) {
     logger.info('Proceeding with automatic invite despite Plex email mismatch', {
       donorId: donor.id,
@@ -949,6 +965,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
                 email: plexInviteEmail,
                 friendlyName: donor.name || undefined,
                 invitedId: donor.plexAccountId || undefined,
+                ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
               });
 
               recreatedInvite = updateInvitePlexDetails(invite.id, {
@@ -1076,6 +1093,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       email: plexInviteEmail,
       friendlyName: donor.name || undefined,
       invitedId: donor.plexAccountId || undefined,
+      ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
     });
 
     const inviteRecord = createInviteRecord({
@@ -1152,3 +1170,4 @@ router.revokeDonorAccess = revokeDonorAccess;
 
 module.exports = router;
 module.exports.revokeDonorAccess = revokeDonorAccess;
+module.exports.ensureInviteForActiveDonor = ensureInviteForActiveDonor;

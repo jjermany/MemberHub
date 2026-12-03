@@ -41,6 +41,7 @@ const { requireAdmin } = require('../middleware/auth');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
 const plexService = require('../services/media-server');
+const memberLibraries = require('../services/member-libraries');
 const plexProvider = require('../services/plex');
 const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
@@ -389,6 +390,7 @@ async function createTrialExtensionInvite(donor) {
       email: inviteEmail,
       friendlyName: donor.name || donor.email || inviteEmail,
       invitedId: donor.plexAccountId || undefined,
+      ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
     });
     const inviteRecord = createInviteRecord({
       donorId: donor.id,
@@ -2332,6 +2334,7 @@ router.post(
         email: donor.email,
         friendlyName: donor.name || donor.email,
         invitedId: donor.plexAccountId || undefined,
+        ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
       });
     } catch (err) {
       logger.error('Failed to create Plex invite for donor', {

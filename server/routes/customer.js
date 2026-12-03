@@ -78,6 +78,8 @@ const {
 const config = require('../config');
 const plexOAuth = require('../services/plex-oauth');
 const plexService = require('../services/media-server');
+const memberLibraries = require('../services/member-libraries');
+const memberInvites = require('../services/member-invites');
 const {
   ensureSessionToken,
   hasValidSessionToken,
@@ -767,10 +769,16 @@ async function ensureCourtesyPlexAccess(donor) {
   if (!plexEmail) {
     return null;
   }
+  const providerId = plexService.getProviderId();
+  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
+    // Created when the member saves their library picks.
+    return null;
+  }
   const inviteData = await plexService.createInvite({
     email: plexEmail,
     friendlyName: donor.name || undefined,
     invitedId: donor.plexAccountId || undefined,
+    ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
   });
   const invite = createInviteRecord({
     donorId: donor.id,
@@ -2601,6 +2609,13 @@ router.post(
       });
     }
 
+    if (await memberLibraries.waitsForLibraryChoice(donor, plexService.getProviderId())) {
+      return res.status(409).json({
+        error: 'Choose your libraries before starting your trial.',
+        needsLibraries: true,
+      });
+    }
+
     const trialDonor = startDonorTrial(donor.id);
     req.customer.donor = trialDonor;
 
@@ -2707,6 +2722,10 @@ router.post(
               email: trialPlexInviteEmail,
               friendlyName: trialDonor.name || undefined,
               invitedId: trialDonor.plexAccountId || undefined,
+              ...(await memberLibraries.inviteLibraryFields(
+                trialDonor,
+                plexService.getProviderId()
+              )),
             });
 
             const inviteRecord = createInviteRecord({
@@ -2828,6 +2847,29 @@ router.post(
 );
 
 router.get(
+  '/libraries',
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    res.locals.sessionToken = ensureSessionToken(req);
+    res.json(await memberInvites.getLibraryView(req.customer.donor));
+  })
+);
+
+router.put(
+  '/libraries',
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    res.locals.sessionToken = ensureSessionToken(req);
+    const libraryIds = req.body && req.body.libraryIds;
+    const { status, body } = await memberInvites.updateMemberLibraries(
+      req.customer.donor,
+      libraryIds
+    );
+    res.status(status).json(body);
+  })
+);
+
+router.get(
   '/support',
   requireCustomer,
   asyncHandler(async (req, res) => {
@@ -2934,3 +2976,4 @@ router.post(
 );
 
 module.exports = router;
+module.exports.ensureCourtesyPlexAccess = ensureCourtesyPlexAccess;

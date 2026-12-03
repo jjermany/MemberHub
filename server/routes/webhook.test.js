@@ -22,6 +22,7 @@ const {
   createInvite,
   listDonorsWithDetails,
   getRecentEvents,
+  setDonorLibrarySelection,
 } = require('../db');
 const paypalService = require('../services/paypal');
 const settingsStore = require('../state/settings');
@@ -921,4 +922,109 @@ test('automatic webhook invite matching checks latest active invite recipient ag
   } finally {
     await server.close();
   }
+});
+
+function seedPlexCatalog() {
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', type: 'movie', visibility: 'available' },
+      { id: '2', title: 'TV Shows', type: 'show', visibility: 'available' },
+    ]),
+  });
+}
+
+async function postPayment(subscriptionId) {
+  const app = express();
+  app.use('/', webhookRouter);
+  const server = await startServer(app);
+  try {
+    const response = await fetch(`${server.origin}/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: `WH-${subscriptionId}`,
+        event_type: 'PAYMENT.CAPTURE.COMPLETED',
+        resource: {
+          id: `PAY-${subscriptionId}`,
+          status: 'COMPLETED',
+          amount: { value: '10.00', currency_code: 'USD' },
+          supplementary_data: { related_ids: { subscription_id: subscriptionId } },
+        },
+      }),
+    });
+    assert.equal(response.status, 200);
+  } finally {
+    await server.close();
+  }
+}
+
+function stubPlexForInvites(t) {
+  const calls = [];
+  const stubs = {
+    isConfigured: () => true,
+    listUsers: async () => [],
+    getCurrentPlexShares: async () => ({ success: true, shares: [] }),
+    createInvite: async (payload) => {
+      calls.push(payload);
+      return { inviteId: 'lib-1', inviteUrl: 'https://plex.local/i/1', status: 'pending', invitedAt: new Date().toISOString() };
+    },
+  };
+  Object.entries(stubs).forEach(([key, value]) => {
+    const original = plexService[key];
+    plexService[key] = value;
+    t.after(() => {
+      plexService[key] = original;
+    });
+  });
+  const originalVerify = paypalService.verifyWebhookSignature;
+  paypalService.verifyWebhookSignature = async () => ({ verified: true });
+  const originalSend = emailService.sendInviteEmail;
+  emailService.sendInviteEmail = async () => {};
+  t.after(() => {
+    paypalService.verifyWebhookSignature = originalVerify;
+    emailService.sendInviteEmail = originalSend;
+  });
+  return calls;
+}
+
+test('a paying member who has not chosen libraries gets no automatic invite yet', { concurrency: false }, async (t) => {
+  resetDatabase();
+  seedPlexCatalog();
+  const calls = stubPlexForInvites(t);
+  createDonor({
+    email: 'chooser@example.com',
+    name: 'Chooser',
+    subscriptionId: 'I-LIB-WAIT',
+    status: 'active',
+    plexAccountId: 'acct-wait',
+    plexEmail: 'chooser@example.com',
+  });
+
+  await postPayment('I-LIB-WAIT');
+
+  assert.equal(calls.length, 0);
+  const skipped = getRecentEvents(20).find((event) => event.eventType === 'invite.auto.skipped');
+  assert.ok(skipped);
+  assert.equal(JSON.parse(skipped.payload).reason, 'libraries_not_chosen');
+});
+
+test('the automatic invite carries the libraries the member picked', { concurrency: false }, async (t) => {
+  resetDatabase();
+  seedPlexCatalog();
+  const calls = stubPlexForInvites(t);
+  const donor = createDonor({
+    email: 'picker@example.com',
+    name: 'Picker',
+    subscriptionId: 'I-LIB-PICKED',
+    status: 'active',
+    plexAccountId: 'acct-picked',
+    plexEmail: 'picker@example.com',
+  });
+  setDonorLibrarySelection(donor.id, { plex: ['2'], chosenAt: { plex: new Date().toISOString() } });
+
+  await postPayment('I-LIB-PICKED');
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].librarySectionIds, ['2']);
+  assert.deepEqual(calls[0].libraryIds, ['2']);
 });

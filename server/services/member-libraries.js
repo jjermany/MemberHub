@@ -176,6 +176,27 @@ function needsLibraryChoice(donor, providerId) {
   return listInvitesForDonor(donor.id).length === 0;
 }
 
+/**
+ * needsLibraryChoice, but only when the member actually has libraries to
+ * choose from: with no catalog (server unreachable, nothing available) the
+ * invite proceeds with the server default instead of waiting forever.
+ */
+async function waitsForLibraryChoice(donor, providerId) {
+  if (!needsLibraryChoice(donor, providerId)) return false;
+  const catalog = await ensureCatalog(providerId);
+  return catalog.some((lib) => lib.visibility === AVAILABLE);
+}
+
+/**
+ * The library fields for a createInvite call. Plex reads librarySectionIds
+ * and Silo reads libraryIds; both get the same ids. Empty when the server
+ * default applies.
+ */
+async function inviteLibraryFields(donor, providerId) {
+  const libs = await resolveMemberLibraries(donor, providerId);
+  return libs ? { librarySectionIds: libs, libraryIds: libs } : {};
+}
+
 async function resolveMemberLibraries(donor, providerId) {
   const catalog = await ensureCatalog(providerId);
   if (!catalog.length) return undefined;
@@ -213,10 +234,11 @@ async function getMemberLibraryOptions(donor, providerId, { includeHidden = fals
 /**
  * Saves a member's picks for one server. Members may pick available
  * libraries, admin grants and anything they already had; the admin may pick
- * hidden libraries too, which records them as grants. Throws a 400 error for
- * an empty or disallowed selection.
+ * hidden libraries too, which records them as grants. `adopt` stores
+ * libraries the member already has on the server as-is (no grant changes).
+ * Throws a 400 error for an empty or disallowed selection.
  */
-function saveMemberPicks(donor, providerId, ids, { byAdmin = false, chosenAt } = {}) {
+function saveMemberPicks(donor, providerId, ids, { byAdmin = false, adopt = false, chosenAt } = {}) {
   const catalog = getCatalog(providerId);
   if (!catalog.length) {
     throw badRequest('Libraries are not available yet. Try again in a moment.');
@@ -235,7 +257,7 @@ function saveMemberPicks(donor, providerId, ids, { byAdmin = false, chosenAt } =
     if (!lib) {
       throw badRequest('One of those libraries is no longer on the server. Refresh and try again.');
     }
-    if (!byAdmin && lib.visibility === HIDDEN && !grants.has(id) && !previous.has(id)) {
+    if (!byAdmin && !adopt && lib.visibility === HIDDEN && !grants.has(id) && !previous.has(id)) {
       throw badRequest('One of those libraries is not available.');
     }
   });
@@ -283,6 +305,8 @@ module.exports = {
   countMembersByLibrary,
   hasChosen,
   needsLibraryChoice,
+  waitsForLibraryChoice,
+  inviteLibraryFields,
   resolveMemberLibraries,
   getMemberLibraryOptions,
   saveMemberPicks,

@@ -1297,3 +1297,137 @@ test('password reset signs the member out of other sessions', async (t) => {
   assert.ok(!sids.includes('stolen-session'));
   assert.ok(sids.includes('someone-else'));
 });
+
+function seedPlexCatalog() {
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', type: 'movie', visibility: 'available' },
+      { id: '2', title: 'TV Shows', type: 'show', visibility: 'available' },
+      { id: '3', title: 'Late Night', type: 'movie', visibility: 'hidden' },
+    ]),
+  });
+}
+
+function stubPlexInvites(t, { shares = [] } = {}) {
+  const calls = [];
+  const stubs = {
+    isConfigured: () => true,
+    listUsers: async () => [],
+    getCurrentPlexShares: async () => ({ success: true, shares }),
+    createInvite: async (payload) => {
+      calls.push(payload);
+      return { inviteId: `inv-${calls.length}`, inviteUrl: 'https://plex.local/i', status: 'pending', invitedAt: new Date().toISOString() };
+    },
+  };
+  Object.entries(stubs).forEach(([key, value]) => {
+    const original = plexService[key];
+    plexService[key] = value;
+    t.after(() => {
+      plexService[key] = original;
+    });
+  });
+  const originalSend = emailService.sendInviteEmail;
+  emailService.sendInviteEmail = async () => {};
+  t.after(() => {
+    emailService.sendInviteEmail = originalSend;
+  });
+  return calls;
+}
+
+async function signedInMember(client, overrides = {}) {
+  const password = 'Libraries123!';
+  const donor = createDonor({
+    email: `lib-${Math.random().toString(36).slice(2)}@example.com`,
+    name: 'Library Member',
+    status: 'cancelled',
+    plexAccountId: 'plex-lib',
+    plexEmail: 'lib-plex@example.com',
+    ...overrides,
+  });
+  updateDonorPassword(donor.id, hashPasswordSync(password));
+  markDonorEmailVerified(donor.id);
+  const login = await client.post('/customer/login', { body: { email: donor.email, password } });
+  assert.equal(login.status, 200);
+  await login.json();
+  return donor;
+}
+
+test('starting a trial waits until the member has chosen libraries', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  seedPlexCatalog();
+  const calls = stubPlexInvites(t);
+
+  await withTestServer(async (client) => {
+    const donor = await signedInMember(client);
+    const blocked = await client.post('/customer/trial');
+    assert.equal(blocked.status, 409);
+    assert.equal((await blocked.json()).needsLibraries, true);
+    assert.equal(getDonorById(donor.id).status, 'cancelled');
+
+    const saved = await client.request('/customer/libraries', { method: 'PUT', body: { libraryIds: ['2'] } });
+    assert.equal(saved.status, 200);
+
+    const started = await client.post('/customer/trial');
+    assert.equal(started.status, 200);
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].librarySectionIds, ['2']);
+});
+
+test('member library options hide ids the member may not pick and validate saves', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  seedPlexCatalog();
+  stubPlexInvites(t);
+
+  await withTestServer(async (client) => {
+    await signedInMember(client);
+    const listed = await client.get('/customer/libraries');
+    assert.equal(listed.status, 200);
+    const body = await listed.json();
+    assert.equal(body.provider, 'plex');
+    assert.equal(body.canChangeLater, false);
+    assert.equal(body.needsChoice, true);
+    assert.deepEqual(body.options.map((o) => [o.title, o.selected]), [['Movies', true], ['TV Shows', true]]);
+
+    for (const libraryIds of [[], ['3']]) {
+      const rejected = await client.request('/customer/libraries', { method: 'PUT', body: { libraryIds } });
+      assert.equal(rejected.status, 400);
+    }
+  });
+});
+
+test('saving picks invites an active member who was waiting for them', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  seedPlexCatalog();
+  const calls = stubPlexInvites(t);
+
+  await withTestServer(async (client) => {
+    const donor = await signedInMember(client, { status: 'active', subscriptionId: 'I-LIB-ACTIVE' });
+    const saved = await client.request('/customer/libraries', { method: 'PUT', body: { libraryIds: ['1'] } });
+    assert.equal(saved.status, 200);
+    const body = await saved.json();
+    assert.equal(body.invited, true);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].librarySectionIds, ['1']);
+
+    // Plex libraries are fixed once the invite exists.
+    const again = await client.request('/customer/libraries', { method: 'PUT', body: { libraryIds: ['2'] } });
+    assert.equal(again.status, 409);
+    assert.equal(getDonorById(donor.id).librarySelection.plex[0], '1');
+  });
+});
+
+test('courtesy access waits for library picks', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  seedPlexCatalog();
+  const calls = stubPlexInvites(t);
+  const donor = createDonor({ email: 'courtesy-lib@example.com', name: 'C', status: 'active', plexAccountId: 'p', plexEmail: 'c@example.com' });
+  db.prepare('UPDATE donors SET courtesy_access = 1 WHERE id = ?').run(donor.id);
+
+  assert.equal(await customerRouter.ensureCourtesyPlexAccess(getDonorById(donor.id)), null);
+  assert.equal(calls.length, 0);
+});

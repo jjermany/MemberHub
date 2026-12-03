@@ -109,6 +109,7 @@ const {
   getRecentEvents,
   createSupportRequest,
   addSupportMessageToRequest,
+  setDonorLibrarySelection,
 } = require('../db');
 const settingsStore = require('../state/settings');
 const plexService = require('../services/plex');
@@ -1290,6 +1291,13 @@ test('POST /api/admin/subscribers/:id/extend-trial reactivates expired trials', 
     serverIdentifier: 'server-extend',
     librarySectionIds: '1,2',
   });
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', visibility: 'available' },
+      { id: '2', title: 'TV Shows', visibility: 'available' },
+      { id: '3', title: 'Late Night', visibility: 'hidden' },
+    ]),
+  });
 
   const sentMessages = [];
   const originalSendTrialExtendedEmail = emailService.sendTrialExtendedEmail;
@@ -1358,6 +1366,8 @@ test('POST /api/admin/subscribers/:id/extend-trial reactivates expired trials', 
     email: 'extend-expired-plex@example.com',
     friendlyName: 'Extend Expired Trial',
     invitedId: 'plex-account-extended',
+    librarySectionIds: ['1', '2'],
+    libraryIds: ['1', '2'],
   });
 
   const refreshed = listDonorsWithDetails().find((item) => item.id === donor.id);
@@ -1442,6 +1452,18 @@ test('POST /api/admin/subscribers/:id/invite creates a Plex invite', async (t) =
     serverIdentifier: 'server-456',
     librarySectionIds: '3,4',
   });
+  // The catalog is built lazily from the server on this first invite; the
+  // member's own pick wins over the default selection.
+  const originalListLibraries = plexService.listLibraries;
+  plexService.listLibraries = async () => [
+    { id: '3', title: 'TV' },
+    { id: '4', title: 'Movies' },
+    { id: '5', title: 'Music' },
+  ];
+  t.after(() => {
+    plexService.listLibraries = originalListLibraries;
+  });
+  setDonorLibrarySelection(donor.id, { plex: ['4'], chosenAt: { plex: new Date().toISOString() } });
 
   const originalCreateInvite = plexService.createInvite;
   const originalListUsers = plexService.listUsers;
@@ -1485,7 +1507,7 @@ test('POST /api/admin/subscribers/:id/invite creates a Plex invite', async (t) =
   assert.ok(createInviteRequest);
   assert.equal(createInviteRequest.server_id, 'server-456');
   assert.deepEqual(createInviteRequest.shared_server, {
-    library_section_ids: ['3', '4'],
+    library_section_ids: ['4'],
     invited_email: donor.email,
     friendly_name: donor.name,
   });

@@ -275,3 +275,24 @@ test('mapPicks matches libraries between servers by title, ignoring case', () =>
   assert.deepEqual(memberLibraries.mapPicks(donorWithPicks(['1', '2']), 'plex', 'silo'), ['lib_m']);
   assert.deepEqual(memberLibraries.mapPicks(donorWithPicks(null), 'plex', 'silo'), []);
 });
+
+test('a member only waits to choose when there is something to choose from', async (t) => {
+  resetDatabase();
+  serveLibraries(t, plex, new Error('offline'));
+  const fresh = donorWithPicks(null);
+  assert.equal(await memberLibraries.waitsForLibraryChoice(fresh, 'plex'), false, 'no catalog: never block the invite');
+  seedCatalog();
+  assert.equal(await memberLibraries.waitsForLibraryChoice(fresh, 'plex'), true);
+  assert.equal(await memberLibraries.waitsForLibraryChoice(donorWithPicks(['1']), 'plex'), false);
+});
+
+test('invite library fields carry the resolved ids for both providers, or nothing', async (t) => {
+  resetDatabase();
+  seedCatalog();
+  assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(['2']), 'plex'), {
+    librarySectionIds: ['2'],
+    libraryIds: ['2'],
+  });
+  saveCatalog('plex', [{ id: '1', title: 'Movies', visibility: 'hidden' }]);
+  assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(null), 'plex'), {});
+});
