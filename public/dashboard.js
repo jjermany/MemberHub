@@ -1042,6 +1042,9 @@ const state = {
             if (text) node.textContent = text;
             return node;
           };
+          // Written for Silo; it mentions Plex on purpose, so the page's
+          // Plex-to-Silo rename (media-server.js) leaves it alone.
+          card.setAttribute('data-keep-plex', '');
           const title = make('h2', 'section-title', welcome.title);
           title.id = card.getAttribute('aria-labelledby') || '';
           card.append(title, make('p', 'muted', welcome.intro));

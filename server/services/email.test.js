@@ -561,7 +561,10 @@ test('sendInviteEmail sends the Silo welcome with app links when Silo is active'
     assert.match(signIn, /Forgot password/);
     assert.match(body, /hub\.example\.com\/dashboard/);
   }
-  assert.doesNotMatch(message.text, /Plex/);
+  // Written for Silo: the Plex-to-Silo rename must not touch it.
+  assert.match(message.text, /Silo is replacing Plex as the home/);
+  assert.match(message.html, /Plex keeps working while you switch over/);
+  assert.doesNotMatch(message.text, /Silo is replacing Silo/);
   assert.doesNotMatch(message.html, /\[object Object\]/);
 });
 
