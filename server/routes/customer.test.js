@@ -1530,3 +1530,21 @@ test('with Plex active the dashboard has no Silo welcome', async (t) => {
     assert.equal(body.siloWelcome, null);
   });
 });
+
+test('the Silo portal card ignores the address on an old Plex invite', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  settingsStore.updateGroup('silo', { baseUrl: 'https://silo.example.com' });
+
+  await withTestServer(async (client) => {
+    const donor = await signedInMember(client, { status: 'active' });
+    createInvite({ donorId: donor.id, inviteId: 'plex-777', inviteUrl: 'https://app.plex.tv/x', recipientEmail: 'old.plex@example.com' });
+    let body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloWelcome.signIn.details[1].value, `${donor.email} (your email)`);
+
+    createInvite({ donorId: donor.id, inviteId: 'silo-invite:5', inviteUrl: 'https://silo.example.com/invite#t', recipientEmail: 'bound@example.com' });
+    body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloWelcome.signIn.details[1].value, 'bound@example.com (your email)');
+  });
+});

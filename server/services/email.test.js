@@ -599,3 +599,24 @@ test('sendSiloReadyEmail tells the member their account is ready and how to sign
   }
   assert.doesNotMatch(message.html, /\[object Object\]/);
 });
+
+test('the Silo welcome shows the address the invite was bound to, not the contact address', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({ sendMail: async (payload) => messages.push(payload) });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo', appUrl: 'https://silo.example.com/' });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  await emailService.sendInviteEmail(
+    { to: 'jo@work.example', username: 'jo.plex@example.com', inviteUrl: 'https://silo.example.com/invite#t', name: 'Jo', subscriptionId: 'I-1' },
+    SMTP_SETTINGS
+  );
+
+  assert.equal(messages[0].to, 'jo@work.example');
+  assert.match(messages[0].text, /Username: jo\.plex@example\.com \(your email\)/);
+  assert.doesNotMatch(messages[0].text, /Username: jo@work/);
+});

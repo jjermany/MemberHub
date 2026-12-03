@@ -59,15 +59,23 @@ async function processSiloReadyEmails() {
     );
 
     let sent = 0;
+    const doneDonors = new Set();
     for (const invite of invites) {
+      if (doneDonors.has(invite.donorId)) continue;
       const donor = getDonorById(invite.donorId);
       if (!donor || !hasAccessEntitlement(donor)) continue;
+      // The invited address is the Silo username; the email itself goes to
+      // the member's contact address, like every other notification.
       const username = invite.recipientEmail || donor.email;
       if (!username || !accounts.has(normalizeEmail(username))) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
-        await emailService.sendSiloReadyEmail({ to: username, name: donor.name, username });
-        markInviteReadyEmailSent(invite.id);
+        await emailService.sendSiloReadyEmail({ to: donor.email || username, name: donor.name, username });
+        // One email per member: settle every invite of theirs still waiting.
+        invites
+          .filter((item) => item.donorId === donor.id)
+          .forEach((item) => markInviteReadyEmailSent(item.id));
+        doneDonors.add(donor.id);
         logEvent('silo.ready_email.sent', { donorId: donor.id, inviteId: invite.id });
         sent += 1;
       } catch (err) {

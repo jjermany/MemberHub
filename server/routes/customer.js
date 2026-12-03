@@ -8,6 +8,7 @@ const {
   getLatestActiveInviteForDonor,
   getLatestInviteForDonor,
   createInvite: createInviteRecord,
+  listInvitesForDonor,
   createProspect,
   createOrUpdateShareLink,
   logEvent,
@@ -566,6 +567,24 @@ async function verifyRequestedSubscription({
   });
 }
 
+/**
+ * Silo makes the invited address the account's username. Only a Silo invite
+ * says which address that was (a Plex invite's address does not), so use the
+ * newest unrevoked one, else the member's email.
+ */
+function siloUsernameFor(donor) {
+  if (!donor) return '';
+  const siloInvite = donor.id
+    ? listInvitesForDonor(donor.id).find(
+        (item) =>
+          !item.revokedAt &&
+          String(item.plexInviteId || '').startsWith('silo-invite:') &&
+          item.recipientEmail
+      )
+    : null;
+  return (siloInvite && siloInvite.recipientEmail) || donor.email || '';
+}
+
 function buildDashboardResponse({
   donor,
   invite,
@@ -679,8 +698,7 @@ function buildDashboardResponse({
     siloWelcome: onSilo
       ? buildSiloWelcome({
           serverUrl: mediaServer.appUrl,
-          // Silo makes the invited address the username.
-          username: (invite && invite.recipientEmail) || (donor && donor.email) || '',
+          username: siloUsernameFor(donor),
         })
       : null,
     integrations: {
@@ -813,6 +831,7 @@ async function ensureCourtesyPlexAccess(donor) {
   try {
     await emailService.sendInviteEmail({
       to: donor.email,
+      username: plexEmail,
       inviteUrl,
       name: donor.name,
       subscriptionId: donor.subscriptionId,
@@ -2787,6 +2806,7 @@ router.post(
                 await emailService.sendInviteEmail({
                   // Notification email goes to billing/contact email by product behavior.
                   to: trialNotificationEmail,
+                  username: trialPlexInviteEmail,
                   inviteUrl: emailInviteUrl,
                   name: trialDonor.name,
                   subscriptionId: trialDonor.subscriptionId,

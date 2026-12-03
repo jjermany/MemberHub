@@ -788,8 +788,13 @@ async function sendSiloReadyEmail({ to, name, username }, overrideSettings) {
   await mailer.sendMail({ from: smtp.from, to, subject, text, html });
 }
 
+/**
+ * `username` is the address the invite was created for, when it differs from
+ * `to` (the contact address the email goes to). On Silo it is the account's
+ * username, so the welcome shows it.
+ */
 async function sendInviteEmail(
-  { to, inviteUrl, name, subscriptionId },
+  { to, username, inviteUrl, name, subscriptionId },
   overrideSettings
 ) {
   const smtp = getSmtpConfig(overrideSettings);
@@ -801,7 +806,7 @@ async function sendInviteEmail(
       name,
       subscriptionId,
       serverUrl: mediaServerInfo.appUrl,
-      username: to,
+      username: username || to,
       dashboardUrl: resolveDashboardUrl({ fallbackUrls: [inviteUrl] }),
     });
     await mailer.sendMail({ from: smtp.from, to, ...message });

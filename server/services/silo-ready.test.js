@@ -67,13 +67,25 @@ test('a member who created their Silo account gets the ready email once', async 
   assert.equal(sent.length, 1);
 });
 
-test('the username is the address the invite was sent to', async (t) => {
-  const sent = setup(t, { accounts: ['other@example.com'] });
+test('the username is the invited address and the email goes to the contact address', async (t) => {
+  const sent = setup(t, { accounts: ['jo.plex@example.com'] });
   const donor = createDonor({ email: 'jo@example.com', name: 'Jo', status: 'active' });
-  siloInvite(donor, 'other@example.com');
+  siloInvite(donor, 'jo.plex@example.com');
 
   await siloReady.processSiloReadyEmails();
-  assert.deepEqual(sent, [{ to: 'other@example.com', name: 'Jo', username: 'other@example.com' }]);
+  assert.deepEqual(sent, [{ to: 'jo@example.com', name: 'Jo', username: 'jo.plex@example.com' }]);
+});
+
+test('a member with two waiting invites gets one email and both are marked', async (t) => {
+  const sent = setup(t, { accounts: ['jo@example.com'] });
+  const donor = createDonor({ email: 'jo@example.com', name: 'Jo', status: 'active' });
+  const first = siloInvite(donor);
+  const second = createInvite({ donorId: donor.id, inviteId: 'silo-invite:99', inviteUrl: 'https://silo.example.com/invite#u', recipientEmail: donor.email });
+
+  assert.equal((await siloReady.processSiloReadyEmails()).sent, 1);
+  assert.equal(sent.length, 1);
+  assert.ok(getInviteById(first.id).readyEmailSentAt);
+  assert.ok(getInviteById(second.id).readyEmailSentAt);
 });
 
 test('members who have not accepted yet, revoked invites, and lapsed members are not emailed', async (t) => {

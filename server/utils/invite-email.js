@@ -12,6 +12,7 @@ async function emailInviteLink(donor, invite) {
   try {
     await emailService.sendInviteEmail({
       to: invite.recipientEmail || donor.email,
+      username: invite.recipientEmail || donor.email,
       inviteUrl: invite.inviteUrl,
       name: donor.name,
       subscriptionId: donor.subscriptionId,
