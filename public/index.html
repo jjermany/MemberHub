@@ -82,6 +82,21 @@
             </p>
           </div>
           <form id="admin-setup-form" class="login-form hidden" autocomplete="on">
+            <label for="setup-code">Setup code</label>
+            <div class="input-shell">
+              <input
+                id="setup-code"
+                name="setupCode"
+                type="text"
+                autocomplete="one-time-code"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="XXXX-XXXX-XXXX"
+                required
+                aria-describedby="setup-code-help"
+              />
+            </div>
+            <p class="help" id="setup-code-help">Printed in the server log at startup as “First-time admin setup code”.</p>
             <label for="setup-username">Username</label>
             <div class="input-shell">
               <span class="input-icon" aria-hidden="true">

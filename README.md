@@ -80,16 +80,22 @@ Only the core application settings live in `.env` now:
 | `ADMIN_USERNAME` | (Optional) Username for the admin dashboard. Defaults to `admin`. |
 | `DATABASE_FILE` | Location of the SQLite database file. |
 | `UPS_WEBHOOK_TOKEN` | (Optional) Bearer token that enables the UPS automation webhook at `/api/automation/ups`. |
+| `TRUST_PROXY` | (Optional) How many reverse proxies sit in front of Member Hub, used to read the real client IP for rate limits. Defaults to `1`. Set `false` when clients connect directly, so they cannot spoof `X-Forwarded-For`. Also accepts Express values such as `loopback`. |
+| `ADMIN_SETUP_CODE` | (Optional) Pre-set the one-time code for first-run admin setup (at least 8 letters or digits). Without it, a random code is printed to the server log. |
 
 When running in production, you must set `SESSION_SECRET` or persist `data/.secrets` on a durable volume so the session key survives restarts and shared instances can validate the same login cookies. Without one of those options, admin logins will break after a restart or when multiple instances are deployed.
 
 When you serve Member Hub over HTTPS (for example, behind a reverse proxy that terminates TLS), set `SESSION_COOKIE_SECURE=true` so browsers only send the admin session cookie over secure connections. Secure cookies require HTTPS requests; if you terminate TLS at a proxy, it must forward `X-Forwarded-Proto=https` so the app can confirm the request is secure when `SESSION_COOKIE_SECURE=true`.
 
+**First-run setup.** On a fresh install the sign-in page asks you to create the admin account. To stop anyone who finds the URL from claiming it first, setup requires a one-time code printed to the server log at startup. Look for `First-time admin setup code: XXXX-XXXX-XXXX` (for example with `docker logs <container>`). A new code is generated on each restart until setup is complete.
+
+**Sign-in protection.** Besides per-IP rate limits, an account that fails sign-in 10 times in 15 minutes is locked for 15 minutes, for both admin and member logins.
+
 After signing in you can manage the admin username and password directly from the dashboard using the **Admin account** panel. Password updates require at least 12 characters.
 
 ### Configure integrations
 
-Use the **Integration settings** panel in the admin dashboard to store PayPal, Plex, and SMTP credentials. Values are written to the database so they survive restarts without exposing secrets in environment files.
+Use the **Integration settings** panel in the admin dashboard to store PayPal, Plex, and SMTP credentials. Values are written to the database so they survive restarts without exposing secrets in environment files. Saved secrets (PayPal client secret, SMTP password, Plex token, Silo API key) are never sent back to the browser: the form shows a masked placeholder, and leaving it unchanged keeps the stored value.
 
 Set the Overseerr base URL under **Application settings** to expose a shortcut on the donor dashboard for media requests.
 
@@ -155,9 +161,7 @@ members: it changes where new invites and revocations are sent.
 4. Choose what happens **when access ends**: disable the Silo account
    (recommended; it is re-enabled automatically if the member subscribes again)
    or delete it.
-5. Choose **invite delivery**: Member Hub emails the Silo claim link (default),
-   or Silo emails it (requires SMTP in Silo).
-6. Select **Silo** under **Media server** and save.
+5. Select **Silo** under **Media server** and save.
 
 How it maps:
 
@@ -168,6 +172,9 @@ How it maps:
   accounts are never modified.
 - If a revocation fails (for example, Silo is offline), the access expiry is
   kept and the scheduled job retries.
+- Member Hub emails the claim link itself. If Silo also has SMTP configured,
+  Silo may send its own invitation email too, so a member can get two emails
+  for the same invite. Either link works.
 
 ### Running
 
@@ -410,6 +417,8 @@ From the **Subscribers** tab, use **Import Plex users** to find accepted members
 ### Customer dashboard
 
 Set your PayPal return/landing URL to `https://<your-domain>/dashboard`. Subscribers sign in with their PayPal subscription ID and email to view account status, update their preferred streaming address, and generate fresh Plex invites on demand.
+
+When a member changes their account email, the change only takes effect after they click the confirmation link sent to the new address. Until then sign-in, receipts and access matching keep using the old address. Resetting or changing a password signs the member out of every other session.
 
 ## 📱 Progressive Web App
 

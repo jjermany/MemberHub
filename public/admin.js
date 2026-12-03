@@ -3656,9 +3656,10 @@
         if (!settings || !settings.plex) {
           return null;
         }
-        const { baseUrl, token } = settings.plex;
+        const { baseUrl, token, tokenFingerprint } = settings.plex;
         const normalize = (value) => (value == null ? '' : String(value));
-        return [normalize(baseUrl), normalize(token)].join('::');
+        // The server masks the token; its fingerprint changes when it does.
+        return [normalize(baseUrl), normalize(tokenFingerprint || token)].join('::');
       }
 
       function applySettingsPayload(nextSettings) {
@@ -5976,7 +5977,12 @@
               await ensureCsrfToken();
               const response = await api('/api/admin/setup', {
                 method: 'POST',
-                body: { username, password, confirmPassword },
+                body: {
+                  username,
+                  password,
+                  confirmPassword,
+                  setupCode: (document.getElementById('setup-code') || {}).value || '',
+                },
               });
               csrfToken = response.csrfToken;
               state.authenticated = true;

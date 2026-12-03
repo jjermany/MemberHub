@@ -917,6 +917,39 @@ async function sendSubscriptionThankYouEmail(
     html,
   });
 }
+async function sendEmailChangeVerificationEmail(
+  { to, name, verificationUrl },
+  overrideSettings
+) {
+  if (!verificationUrl) {
+    throw new Error('verificationUrl is required to confirm an email change');
+  }
+  const smtp = getSmtpConfig(overrideSettings);
+  const mailer = createTransport(smtp);
+  const subject = 'Confirm your new email address';
+  const text = [
+    `Hi ${name || 'there'},`,
+    '',
+    'We received a request to use this address for your {{BRAND_NAME}} account.',
+    `Confirm it here: ${verificationUrl}`,
+    '',
+    'Your account keeps its current email until you confirm. If you did not request this, ignore this message.',
+    '',
+    '-- {{EMAIL_SIGNOFF}}',
+  ].join('\n');
+  const html = buildEmailFrameHtml({
+    tone: 'brand',
+    subject,
+    badge: 'Confirm email',
+    recipientName: name,
+    intro: 'We received a request to use this address for your {{BRAND_NAME}} account.',
+    bodyHtml:
+      buildEmailActionButtonHtml('Confirm new email', verificationUrl, getEmailTonePalette('brand')) +
+      '<p style="margin:0 0 16px;color:#0f172a;">Your account keeps its current email until you confirm. If you did not request this, ignore this message.</p>',
+  });
+  await mailer.sendMail({ from: smtp.from, to, subject, text, html });
+}
+
 async function sendAccountWelcomeEmail(
   { to, name, loginUrl, verificationUrl },
   overrideSettings
@@ -1772,6 +1805,7 @@ module.exports = {
   sendInviteEmail,
   sendSetupLinkEmail,
   sendImportedPlexUserSetupEmail,
+  sendEmailChangeVerificationEmail,
   sendSubscriptionThankYouEmail,
   sendAccountWelcomeEmail,
   sendPasswordResetEmail,

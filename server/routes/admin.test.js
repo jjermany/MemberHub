@@ -391,11 +391,26 @@ test('fresh install setup creates admin credentials and signs in', async (t) => 
   const sessionBody = await sessionResponse.json();
   assert.equal(sessionBody.onboarding.adminSetupRequired, true);
 
+  const rejected = await agent.post('/api/admin/setup', {
+    body: {
+      username: 'intruder',
+      password: 'FreshInstallPass123!',
+      confirmPassword: 'FreshInstallPass123!',
+      setupCode: 'WRONG-CODE-0000',
+      _csrf: sessionBody.csrfToken,
+    },
+  });
+  assert.equal(rejected.status, 403, 'setup must require the logged setup code');
+
+  const setupCode = require('../state/admin-credentials').getAdminSetupCode();
+  assert.ok(setupCode && setupCode.length >= 8);
+
   const setupResponse = await agent.post('/api/admin/setup', {
     body: {
       username: 'owner',
       password: 'FreshInstallPass123!',
       confirmPassword: 'FreshInstallPass123!',
+      setupCode: setupCode.toLowerCase().match(/.{1,4}/g).join('-'),
       _csrf: sessionBody.csrfToken,
     },
   });
@@ -2394,4 +2409,36 @@ test('admin support endpoints list, reply, resolve, and delete requests', async 
   assert.equal(afterDeleteList.status, 200);
   const afterDeleteBody = await afterDeleteList.json();
   assert.equal(afterDeleteBody.threads.length, 0);
+});
+
+test('settings responses never include stored secrets, and the mask keeps them', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const settingsStore = require('../state/settings');
+
+  let response = await agent.request('/api/admin/settings/silo', {
+    method: 'PUT',
+    headers: { 'x-csrf-token': csrfToken },
+    body: { baseUrl: 'https://silo.example.com', apiKey: 'sa_super_secret' },
+  });
+  assert.equal(response.status, 200);
+  let body = await response.json();
+  assert.equal(body.settings.apiKey, settingsStore.SECRET_MASK);
+
+  response = await agent.get('/api/admin/settings');
+  body = await response.json();
+  assert.equal(body.settings.silo.apiKey, settingsStore.SECRET_MASK);
+  assert.doesNotMatch(JSON.stringify(body), /sa_super_secret/);
+
+  response = await agent.request('/api/admin/settings/silo', {
+    method: 'PUT',
+    headers: { 'x-csrf-token': csrfToken },
+    body: { baseUrl: 'https://silo2.example.com', apiKey: settingsStore.SECRET_MASK },
+  });
+  assert.equal(response.status, 200);
+  await response.json();
+  const stored = settingsStore.getGroup('silo');
+  assert.equal(stored.apiKey, 'sa_super_secret');
+  assert.equal(stored.baseUrl, 'https://silo2.example.com');
 });

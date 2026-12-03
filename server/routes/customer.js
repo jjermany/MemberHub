@@ -1,6 +1,7 @@
 const express = require('express');
 const { nanoid } = require('../utils/nanoid-shim');
 const { authLimiter, emailVerificationLimiter } = require('../middleware/rate-limit');
+const loginLockout = require('../utils/login-lockout');
 const {
   getDonorById,
   getDonorBySubscriptionId,
@@ -29,6 +30,9 @@ const {
   setDonorPreexistingAccess,
   getDonorEmailVerificationToken,
   getDonorByEmailAddress,
+  setDonorPendingEmail,
+  destroyCustomerSessions,
+  createDonorEmailVerificationToken,
   markDonorEmailVerified,
   markEmailVerificationTokenUsed,
   clearDonorEmailVerificationTokens,
@@ -913,16 +917,18 @@ router.post(
       });
     }
 
-    const authRecord = getDonorAuthByEmail(normalizedEmail);
-    if (!authRecord || !authRecord.donor) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+    if (loginLockout.rejectIfLocked(res, 'customer', normalizedEmail)) {
+      return undefined;
     }
+    // Count the attempt before any await so parallel guesses cannot all
+    // pass the lock check first; a successful sign-in clears it.
+    loginLockout.recordFailure('customer', normalizedEmail);
 
-    if (!authRecord.passwordHash) {
-      return res.status(401).json({
-        error:
-          'This account is not yet set up. Follow your invite link to create a password.',
-      });
+    // One message for unknown accounts, accounts without a password, and
+    // wrong passwords, so sign-in does not reveal which emails exist.
+    const authRecord = getDonorAuthByEmail(normalizedEmail);
+    if (!authRecord || !authRecord.donor || !authRecord.passwordHash) {
+      return res.status(401).json({ error: 'Invalid email or password. If you have not set a password yet, use "Forgot password" to create one.' });
     }
 
     let passwordMatches = false;
@@ -934,8 +940,9 @@ router.post(
     }
 
     if (!passwordMatches) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+      return res.status(401).json({ error: 'Invalid email or password. If you have not set a password yet, use "Forgot password" to create one.' });
     }
+    loginLockout.recordSuccess('customer', normalizedEmail);
 
     if (!authRecord.donor.emailVerified) {
       return res.status(403).json({
@@ -1022,6 +1029,10 @@ router.post(
       return res.status(400).json({ error: 'Authentication code is required.' });
     }
 
+    if (loginLockout.rejectIfLocked(res, 'customer-2fa', donor.id)) {
+      return undefined;
+    }
+
     const secret = getDonorTwoFactorSecret(donor.id);
     if (!secret) {
       clearPendingCustomerLogin(req);
@@ -1031,8 +1042,10 @@ router.post(
     }
 
     if (!verifyTotp(code, secret, { window: 1 })) {
+      loginLockout.recordFailure('customer-2fa', donor.id);
       return res.status(401).json({ error: 'Invalid authentication code.' });
     }
+    loginLockout.recordSuccess('customer-2fa', donor.id);
 
     logger.info('Customer completed two-factor login', { donorId: donor.id });
     return finalizeCustomerAuthentication(req, res, donor);
@@ -1067,6 +1080,12 @@ router.post(
       return res.status(400).json({ error: 'Recovery code is required.' });
     }
 
+    if (loginLockout.rejectIfLocked(res, 'customer-2fa', donor.id)) {
+      return undefined;
+    }
+    // Counted before the awaits below, for the same reason as sign-in.
+    loginLockout.recordFailure('customer-2fa', donor.id);
+
     const recoveryCodes = listDonorTwoFactorRecoveryCodes(donor.id).filter(
       (record) => !record.usedAt
     );
@@ -1084,6 +1103,7 @@ router.post(
     if (!matchedRecord) {
       return res.status(401).json({ error: 'Invalid recovery code.' });
     }
+    loginLockout.recordSuccess('customer-2fa', donor.id);
 
     markDonorTwoFactorRecoveryCodeUsed(matchedRecord.id);
     logger.info('Customer signed in with recovery code', { donorId: donor.id });
@@ -1292,6 +1312,8 @@ router.post(
         }
         markPasswordResetTokenUsed(tokenRecord.id);
         clearDonorPasswordResetTokens(updatedDonor.id);
+        // Whoever knew the old password should not stay signed in elsewhere.
+        destroyCustomerSessions(updatedDonor.id, req.sessionID);
 
         let subscriptionRefreshError = '';
         if (needsSubscriptionRefresh(updatedDonor, false)) {
@@ -1419,6 +1441,20 @@ router.post(
           req.session.plexLink = existingPlexLink;
         }
 
+        if (donor.pendingEmail) {
+          const owner = getDonorByEmailAddress(donor.pendingEmail);
+          if (owner && owner.id !== donor.id) {
+            setDonorPendingEmail(donor.id, null);
+            clearDonorEmailVerificationTokens(donor.id);
+            return res.status(409).json({
+              error: 'That email is now used by another account. Choose a different address.',
+            });
+          }
+          updateDonorContact(donor.id, { email: donor.pendingEmail, name: donor.name });
+          setDonorPendingEmail(donor.id, null);
+          clearDonorPasswordResetTokens(donor.id);
+          logEvent('customer.email_change.confirmed', { donorId: donor.id });
+        }
         let verifiedDonor = markDonorEmailVerified(donor.id);
         markEmailVerificationTokenUsed(tokenRecord.id);
         clearDonorEmailVerificationTokens(verifiedDonor.id);
@@ -1535,6 +1571,7 @@ router.post(
 
     const passwordHash = await hashPassword(newPassword);
     const updatedDonor = updateDonorPassword(donor.id, passwordHash);
+    destroyCustomerSessions(donor.id, req.sessionID);
     req.customer.donor = updatedDonor;
 
     logEvent('customer.password.updated', {
@@ -1853,14 +1890,43 @@ router.post(
       }
     }
 
+    // A new email only takes effect once the member proves they control it.
+    // Until then the account (sign-in, revocation matching, receipts) keeps
+    // the current address.
     const emailChanged = email !== normalizeEmail(donor.email);
-    const updates = { email, name };
-    let updatedDonor = updateDonorContact(donor.id, updates);
+    let pendingEmailSentTo = '';
     if (emailChanged) {
-      // Outstanding reset links were sent to the old address; they must not
-      // be able to verify the new one.
+      const origin = resolvePublicBaseUrl(req);
+      if (!origin) {
+        return res.status(503).json({
+          error: 'Email changes are unavailable until the public base URL is configured.',
+        });
+      }
+      // Outstanding reset links were sent to the old address.
       clearDonorPasswordResetTokens(donor.id);
+      setDonorPendingEmail(donor.id, email);
+      const verificationRecord = createDonorEmailVerificationToken(donor.id);
+      const verificationUrl = `${origin}/dashboard/verify?token=${encodeURIComponent(
+        verificationRecord.token
+      )}`;
+      try {
+        await emailService.sendEmailChangeVerificationEmail({
+          to: email,
+          name: name || donor.name,
+          verificationUrl,
+        });
+        pendingEmailSentTo = email;
+        logEvent('customer.email_change.requested', { donorId: donor.id });
+      } catch (err) {
+        setDonorPendingEmail(donor.id, null);
+        logger.warn('Failed to send email change verification', err && err.message);
+        return res.status(502).json({
+          error: 'We could not send a confirmation email to that address. Try again shortly.',
+        });
+      }
     }
+    const updates = { email: normalizeEmail(donor.email) || email, name };
+    let updatedDonor = updateDonorContact(donor.id, updates);
     const existingSubscription = normalizeSubscriptionId(
       updatedDonor.subscriptionId || ''
     );
@@ -1968,15 +2034,22 @@ router.post(
     } = getInviteState(updatedDonor.id);
     const pendingPlexLink = getPendingPlexLink(req, updatedDonor);
     req.customer.donor = updatedDonor;
-    return res.json(
-      buildDashboardResponse({
+    return res.json({
+      ...buildDashboardResponse({
         donor: updatedDonor,
         invite,
         pendingPlexLink,
         inviteLimitReached,
         nextInviteAvailableAt,
         paypalError: subscriptionRefreshError,
-      })
+      }),
+      ...(pendingEmailSentTo
+        ? {
+            pendingEmail: pendingEmailSentTo,
+            message: `Check ${pendingEmailSentTo} for a confirmation link. Your email changes once you confirm it.`,
+          }
+        : {}),
+    }
     );
   })
 );
@@ -2326,6 +2399,15 @@ router.post(
     }
     if (requestedName && requestedName !== (donor.name || '').trim()) {
       updates.name = requestedName;
+    }
+
+    if (inviteIntent === 'restore' && updates.email) {
+      // Restoring access must not switch the account to an unverified
+      // address; email changes go through Account, which confirms them.
+      return res.status(409).json({
+        error:
+          'To restore access at a different email, change your email in Account first. We will ask you to confirm it.',
+      });
     }
 
     if (inviteIntent === 'restore' && Object.keys(updates).length > 0) {

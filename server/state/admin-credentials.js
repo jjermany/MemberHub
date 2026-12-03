@@ -250,8 +250,55 @@ function ensureCache() {
   return cache;
 }
 
+// First-run setup is protected by a one-time code printed to the server log,
+// so only someone with access to the server (not just the URL) can claim a
+// fresh install. ADMIN_SETUP_CODE may pre-set it for headless deployments.
+let setupCode = null;
+
+function normalizeSetupCode(value) {
+  return String(value == null ? '' : value)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function getAdminSetupCode() {
+  const details = ensureCache();
+  if (!details.onboarding || !details.onboarding.adminSetupRequired) {
+    setupCode = null;
+    return null;
+  }
+  if (!setupCode) {
+    const preset = normalizeSetupCode(process.env.ADMIN_SETUP_CODE);
+    if (preset.length >= 8) {
+      setupCode = preset;
+      logger.warn('First-time admin setup code taken from ADMIN_SETUP_CODE.');
+    } else {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const bytes = crypto.randomBytes(12);
+      setupCode = Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('');
+      const display = setupCode.match(/.{1,4}/g).join('-');
+      logger.warn(
+        `First-time admin setup code: ${display} (enter it on the setup screen; a new code is generated on restart)`
+      );
+    }
+  }
+  return setupCode;
+}
+
+function verifyAdminSetupCode(input) {
+  const expected = getAdminSetupCode();
+  if (!expected) {
+    return false;
+  }
+  const provided = Buffer.from(normalizeSetupCode(input));
+  const wanted = Buffer.from(expected);
+  return provided.length === wanted.length && crypto.timingSafeEqual(provided, wanted);
+}
+
 function initializeAdminCredentials() {
-  return ensureCache();
+  const details = ensureCache();
+  getAdminSetupCode();
+  return details;
 }
 
 function getAdminAccount() {
@@ -444,6 +491,8 @@ module.exports = {
   getAdminTwoFactorSecret,
   getAdminTwoFactorStatus,
   initializeAdminCredentials,
+  getAdminSetupCode,
+  verifyAdminSetupCode,
   getAdminAccount,
   verifyAdminCredentials,
   updateAdminCredentials,

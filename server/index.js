@@ -98,7 +98,32 @@ const sessionStore = new SqliteSessionStore({
   ttl: SESSION_TTL_MS,
 });
 
-app.set('trust proxy', 1);
+/**
+ * TRUST_PROXY controls which X-Forwarded-* headers Express believes (client
+ * IP for rate limits, HTTPS detection for secure cookies). Default: 1 hop,
+ * matching earlier releases deployed behind a reverse proxy. Set
+ * TRUST_PROXY=false when clients connect directly, so they cannot spoof
+ * their IP; accepts true/false, a hop count, or Express values such as
+ * "loopback".
+ */
+function resolveTrustProxySetting(raw) {
+  const value = raw == null ? '' : String(raw).trim().toLowerCase();
+  if (!value) {
+    return 1;
+  }
+  if (['false', 'no', 'off', '0'].includes(value)) {
+    return false;
+  }
+  if (['true', 'yes', 'on'].includes(value)) {
+    return true;
+  }
+  if (/^\d+$/.test(value)) {
+    return Number(value);
+  }
+  return String(raw).trim();
+}
+
+app.set('trust proxy', resolveTrustProxySetting(process.env.TRUST_PROXY));
 
 app.use(
   session({
@@ -672,3 +697,4 @@ module.exports = app;
 module.exports.processAccessExpirations = processAccessExpirations;
 module.exports.processSubscriptionRefreshes = processSubscriptionRefreshes;
 module.exports.processTrialEndingReminders = processTrialEndingReminders;
+module.exports.resolveTrustProxySetting = resolveTrustProxySetting;

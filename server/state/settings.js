@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { getAllSettings, saveSettings } = require('../db');
 
 const DEFAULT_SETTINGS = {
@@ -148,6 +149,53 @@ function coerceValue(value, defaultValue, fallbackValue) {
   return String(value).trim();
 }
 
+// Secrets are never sent back to the browser. The admin UI shows this
+// placeholder instead, and sending it back means "keep the stored value".
+const SECRET_MASK = '••••••••';
+const SECRET_FIELDS = {
+  paypal: ['clientSecret'],
+  smtp: ['pass'],
+  plex: ['token'],
+  silo: ['apiKey'],
+};
+
+function isSecretField(group, key) {
+  return Boolean(SECRET_FIELDS[group] && SECRET_FIELDS[group].includes(key));
+}
+
+function maskGroup(name, values) {
+  if (!values || typeof values !== 'object' || !SECRET_FIELDS[name]) {
+    return values;
+  }
+  const masked = { ...values };
+  SECRET_FIELDS[name].forEach((key) => {
+    if (typeof masked[key] === 'string' && masked[key]) {
+      // The Plex token gets a short one-way fingerprint so the UI can tell
+      // when it changed (it caches libraries per token). Lower-entropy
+      // secrets such as the SMTP password get none.
+      if (name === 'plex') {
+        masked[`${key}Fingerprint`] = crypto
+          .createHash('sha256')
+          .update(masked[key])
+          .digest('hex')
+          .slice(0, 12);
+      }
+      masked[key] = SECRET_MASK;
+    }
+  });
+  return masked;
+}
+
+function maskSettings(settings) {
+  if (!settings || typeof settings !== 'object') {
+    return settings;
+  }
+  return Object.keys(settings).reduce((acc, group) => {
+    acc[group] = maskGroup(group, settings[group]);
+    return acc;
+  }, {});
+}
+
 function normalizeGroup(name, values = {}, baseValues) {
   const defaults = DEFAULT_SETTINGS[name];
   if (!defaults) {
@@ -171,6 +219,9 @@ function normalizeGroup(name, values = {}, baseValues) {
   if (values && typeof values === 'object') {
     Object.keys(defaults).forEach((key) => {
       if (Object.prototype.hasOwnProperty.call(values, key)) {
+        if (isSecretField(name, key) && values[key] === SECRET_MASK) {
+          return;
+        }
         normalized[key] = coerceValue(values[key], defaults[key], normalized[key]);
       }
     });
@@ -321,6 +372,9 @@ function getMediaServerInfo() {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  SECRET_MASK,
+  maskGroup,
+  maskSettings,
   MEDIA_SERVER_PROVIDERS,
   getMediaServerSettings,
   getMediaServerInfo,

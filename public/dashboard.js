@@ -3911,8 +3911,12 @@ const state = {
           if (!response.ok) {
             throw new Error(payload.error || 'Failed to update profile');
           }
-          setStatusText(profileStatus, 'Profile updated', 'success');
           renderDashboard(payload);
+          setStatusText(
+            profileStatus,
+            payload.message || 'Profile updated',
+            'success'
+          );
         } catch (err) {
           setStatusText(profileStatus, err.message, 'error');
         } finally {

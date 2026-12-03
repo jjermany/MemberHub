@@ -2,6 +2,7 @@ const express = require('express');
 const csurf = require('csurf');
 const QRCode = require('qrcode');
 const { authLimiter } = require('../middleware/rate-limit');
+const loginLockout = require('../utils/login-lockout');
 const { nanoid } = require('../utils/nanoid-shim');
 const {
   listDonorsWithDetails,
@@ -55,6 +56,7 @@ const {
   getAdminTwoFactorStatus,
   verifyAdminCredentials,
   updateAdminCredentials,
+  verifyAdminSetupCode,
 } = require('../state/admin-credentials');
 const { refreshDonorSubscription } = require('../utils/donor-subscriptions');
 const config = require('../config');
@@ -790,6 +792,14 @@ router.post(
       return res.status(400).json({ error: 'Admin setup has already been completed.' });
     }
 
+    const setupCode = typeof req.body.setupCode === 'string' ? req.body.setupCode : '';
+    if (!verifyAdminSetupCode(setupCode)) {
+      return res.status(403).json({
+        error:
+          'Enter the setup code printed in the server log (look for "First-time admin setup code").',
+      });
+    }
+
     const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const confirmPassword =
@@ -872,9 +882,17 @@ router.post(
         error: 'Complete the first-time admin setup before signing in.',
       });
     }
+    // Lock per client address, not on the single admin account, so an
+    // outsider cannot keep the operator locked out from somewhere else.
+    const lockIdentity = req.ip || 'unknown';
+    if (loginLockout.rejectIfLocked(res, 'admin', lockIdentity)) {
+      return undefined;
+    }
     if (!verifyAdminCredentials(normalizedUsername, providedPassword)) {
+      loginLockout.recordFailure('admin', lockIdentity);
       return res.status(401).json({ error: 'Invalid admin credentials' });
     }
+    loginLockout.recordSuccess('admin', lockIdentity);
     if (!req.session || typeof req.session.regenerate !== 'function') {
       logger.error('Session is not available for admin login regeneration');
       return res.status(500).json({ error: 'Failed to establish session' });
@@ -962,9 +980,14 @@ router.post(
       return res.status(400).json({ error: 'Two-factor authentication is not configured.' });
     }
 
+    if (loginLockout.rejectIfLocked(res, 'admin-2fa', 'admin')) {
+      return undefined;
+    }
     if (!verifyTotp(code, secret, { window: 1 })) {
+      loginLockout.recordFailure('admin-2fa', 'admin');
       return res.status(401).json({ error: 'Invalid authentication code.' });
     }
+    loginLockout.recordSuccess('admin-2fa', 'admin');
 
     clearPendingAdminLogin(req);
     req.session.isAdmin = true;
@@ -1106,7 +1129,7 @@ router.get(
     ]);
 
     const events = getRecentEvents(100);
-    const settings = settingsStore.getSettings();
+    const settings = settingsStore.maskSettings(settingsStore.getSettings());
     const shareLinks = listShareLinks();
     const threads = buildSupportThreads(includeResolved);
     const account = getAdminAccount();
@@ -1810,7 +1833,7 @@ router.get(
   '/settings',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const settings = settingsStore.getSettings();
+    const settings = settingsStore.maskSettings(settingsStore.getSettings());
     res.json({
       settings,
       mediaServer: plexService.getProviderInfo(),
@@ -1839,7 +1862,7 @@ router.put(
       logEvent('settings.updated', { group, keys: updatedKeys });
       logger.info(`Updated settings group: ${group}`);
       res.json({
-        settings: normalized,
+        settings: settingsStore.maskGroup(group, normalized),
         health,
         csrfToken: res.locals.csrfToken,
       });
@@ -2185,7 +2208,7 @@ router.post(
         plan: result.plan,
         product: result.product,
         manageUrl,
-        settings: updatedSettings,
+        settings: settingsStore.maskGroup('paypal', updatedSettings),
         csrfToken: res.locals.csrfToken,
       });
     } catch (err) {

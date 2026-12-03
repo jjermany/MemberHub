@@ -127,3 +127,12 @@ test('scheduled subscription refresh updates donor payment timestamp', async (t)
   assert.equal(updatedDonor.lastPaymentAt, isoDate);
   assert.equal((updatedDonor.status || '').toLowerCase(), 'active');
 });
+
+test('TRUST_PROXY parsing defaults to one proxy hop and accepts Express values', () => {
+  const { resolveTrustProxySetting } = require('./index');
+  assert.equal(resolveTrustProxySetting(undefined), 1);
+  assert.equal(resolveTrustProxySetting('false'), false);
+  assert.equal(resolveTrustProxySetting('TRUE'), true);
+  assert.equal(resolveTrustProxySetting('2'), 2);
+  assert.equal(resolveTrustProxySetting('loopback'), 'loopback');
+});

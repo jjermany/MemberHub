@@ -292,6 +292,13 @@ function ensureDonorAccessExpirationColumn() {
   }
 }
 
+function ensureDonorPendingEmailColumn() {
+  const columns = db.prepare("PRAGMA table_info('donors')").all();
+  if (!columns.some((column) => column.name === 'pending_email')) {
+    db.exec('ALTER TABLE donors ADD COLUMN pending_email TEXT');
+  }
+}
+
 function ensureProspectsTableColumns() {
   const columns = db.prepare("PRAGMA table_info('prospects')").all();
   if (columns.length === 0) {
@@ -618,6 +625,7 @@ ensureDonorPasswordColumn();
 ensureDonorEmailVerifiedColumn();
 ensureDonorPlexColumns();
 ensureDonorAccessExpirationColumn();
+ensureDonorPendingEmailColumn();
 ensureDonorSubscriptionOptional();
 ensureDonorTwoFactorColumns();
 ensurePaymentProviderColumn();
@@ -1268,6 +1276,7 @@ function mapDonor(row) {
     courtesyAccess: Boolean(row.courtesy_access),
     emailVerifiedAt: row.email_verified_at,
     emailVerified: Boolean(row.email_verified_at),
+    pendingEmail: row.pending_email || null,
     hadPreexistingAccess: Boolean(row.had_preexisting_access),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1929,6 +1938,21 @@ function logEvent(eventType, payload) {
   });
 }
 
+/**
+ * A requested email change waits here until the new address is verified, so
+ * an unproven address never becomes the account email.
+ */
+function setDonorPendingEmail(donorId, email) {
+  if (!donorId) {
+    throw new Error('donorId is required to set a pending email');
+  }
+  const value = email ? normalizeEmail(email) : null;
+  db.prepare(
+    'UPDATE donors SET pending_email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+  ).run(value || null, donorId);
+  return mapDonor(statements.getDonorById.get(donorId));
+}
+
 function updateDonorContact(donorId, { email, name }) {
   if (!donorId) {
     throw new Error('donorId is required to update contact details');
@@ -2329,6 +2353,9 @@ function resetDonorEmailVerification(donorId) {
   }
   statements.clearDonorEmailVerification.run({ id: donorId });
   clearDonorEmailVerificationTokens(donorId);
+  // A fresh link goes to the current address; it must not confirm a pending
+  // change to a different one.
+  setDonorPendingEmail(donorId, null);
   return mapDonor(statements.getDonorById.get(donorId));
 }
 
@@ -2718,7 +2745,39 @@ function markTrialReminderSent(donorId, sentAt = new Date().toISOString()) {
   return mapDonor(statements.getDonorById.get(donorId));
 }
 
+/**
+ * Signs a member out everywhere else: deletes stored sessions that belong to
+ * the donor, except `exceptSid` (the session making the change).
+ */
+function destroyCustomerSessions(donorId, exceptSid = null) {
+  const id = Number(donorId);
+  if (!Number.isFinite(id)) {
+    return 0;
+  }
+  const rows = db.prepare('SELECT sid, sess FROM sessions').all();
+  const doomed = rows.filter((row) => {
+    if (exceptSid && row.sid === exceptSid) {
+      return false;
+    }
+    try {
+      const data = JSON.parse(row.sess);
+      if (!data) {
+        return false;
+      }
+      const pendingId = data.pendingCustomerLogin && data.pendingCustomerLogin.donorId;
+      return Number(data.customerId) === id || Number(pendingId) === id;
+    } catch (err) {
+      return false;
+    }
+  });
+  const remove = db.prepare('DELETE FROM sessions WHERE sid = ?');
+  db.transaction((list) => list.forEach((row) => remove.run(row.sid)))(doomed);
+  return doomed.length;
+}
+
 module.exports = {
+  destroyCustomerSessions,
+  setDonorPendingEmail,
   db,
   upsertDonor,
   updateDonorStatus,

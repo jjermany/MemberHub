@@ -1201,3 +1201,99 @@ test('customer trial invite uses plexEmail target and does not match existing us
   assert.equal(payload.plexEmailIsRelay, false);
   assert.equal(payload.emailsDiffer, true);
 });
+
+test('changing the profile email waits for confirmation from the new address', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  const sent = [];
+  t.mock.method(emailService, 'sendEmailChangeVerificationEmail', async (args) => {
+    sent.push(args);
+  });
+
+  const donor = createDonor({ email: 'old-address@example.com', name: 'Mover', status: 'active' });
+  markDonorEmailVerified(donor.id);
+
+  await withTestServer(async (client) => {
+    const setup = await client.post('/test/setup-session', { body: { customerId: donor.id } });
+    await setup.json();
+
+    const response = await client.post('/customer/profile', {
+      body: { email: 'new-address@example.com', name: 'Mover' },
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.pendingEmail, 'new-address@example.com');
+    assert.match(payload.message, /confirmation link/i);
+  });
+
+  let current = getDonorById(donor.id);
+  assert.equal(current.email, 'old-address@example.com', 'email must not change before confirmation');
+  assert.equal(current.pendingEmail, 'new-address@example.com');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'new-address@example.com');
+
+  const token = new URL(sent[0].verificationUrl).searchParams.get('token');
+  await withTestServer(async (client) => {
+    const response = await client.post('/customer/verify', { body: { token } });
+    assert.equal(response.status, 200);
+    await response.json();
+  });
+
+  current = getDonorById(donor.id);
+  assert.equal(current.email, 'new-address@example.com');
+  assert.ok(!current.pendingEmail);
+});
+
+test('repeated failed logins lock the account even across addresses', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  const lockout = require('../utils/login-lockout');
+  lockout.resetAll();
+  t.after(() => lockout.resetAll());
+
+  const donor = createDonor({ email: 'locked@example.com', name: 'Locked', status: 'active' });
+  updateDonorPassword(donor.id, hashPasswordSync('RightPass123!'));
+  markDonorEmailVerified(donor.id);
+
+  await withTestServer(async (client) => {
+    for (let attempt = 0; attempt < lockout.MAX_FAILURES; attempt += 1) {
+      const response = await client.post('/customer/login', {
+        body: { email: donor.email, password: 'WrongPass123!' },
+      });
+      assert.equal(response.status, 401);
+      await response.json();
+    }
+    const blocked = await client.post('/customer/login', {
+      body: { email: donor.email, password: 'RightPass123!' },
+    });
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+    await blocked.json();
+  });
+});
+
+test('password reset signs the member out of other sessions', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+
+  const donor = createDonor({ email: 'everywhere@example.com', name: 'Everywhere', status: 'active' });
+  updateDonorPassword(donor.id, hashPasswordSync('OldPass123!'));
+  markDonorEmailVerified(donor.id);
+  const future = Date.now() + 60 * 60 * 1000;
+  const insert = db.prepare('INSERT INTO sessions (sid, sess, expired) VALUES (?, ?, ?)');
+  insert.run('stolen-session', JSON.stringify({ customerId: donor.id }), future);
+  insert.run('someone-else', JSON.stringify({ customerId: donor.id + 1000 }), future);
+  const tokenRecord = createDonorPasswordResetToken(donor.id, { expiresInHours: 1 });
+
+  await withTestServer(async (client) => {
+    const response = await client.post('/customer/password/reset', {
+      body: { token: tokenRecord.token, password: 'BrandNew123!', confirmPassword: 'BrandNew123!' },
+    });
+    assert.equal(response.status, 200);
+    await response.json();
+  });
+
+  const sids = db.prepare('SELECT sid FROM sessions').all().map((row) => row.sid);
+  assert.ok(!sids.includes('stolen-session'));
+  assert.ok(sids.includes('someone-else'));
+});
