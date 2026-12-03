@@ -410,7 +410,7 @@ function createTransport(smtp) {
       return transport.verify(...args);
     },
     // `keepServerNames` marks an email written for Silo itself, which may
-    // mention Plex on purpose ("Silo is replacing Plex"); the usual
+    // mention Plex on purpose ("migrating from Plex to Silo"); the usual
     // Plex-to-Silo rename is skipped for it.
     sendMail({ keepServerNames = false, ...message }) {
       const branding = getBranding();

@@ -62,7 +62,7 @@ function buildSiloWelcome({ serverUrl = '', username = '', accountCreated = fals
   return {
     title: 'Welcome to Silo',
     intro:
-      'Silo is replacing Plex as the home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.',
+      'We’re migrating from Plex to Silo, the new home for our movies and shows. It’s our own server, and its apps have requests and Watch Party built right in. Plex keeps working while you switch over.',
     features: [
       {
         title: 'Request what’s missing',
