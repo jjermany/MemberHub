@@ -177,3 +177,17 @@ test('admin subscriber actions use the defined dashboard reload helper', () => {
   assert.doesNotMatch(adminJs, /\brefreshSubscribers\b/);
   assert.match(adminJs, /if \(requiresReload\) \{\s*await loadDashboardData\(\);/);
 });
+
+test('the setup page explains Silo only while Silo is active', () => {
+  const shareHtml = readPublic('share.html');
+  const mediaServerJs = readPublic('media-server.js');
+  const note = shareHtml.match(/<p\b[^>]*data-silo-only[^>]*>[\s\S]*?<\/p>/);
+  assert.ok(note, 'share.html has a Silo-only note');
+  assert.match(note[0], /\bhidden\b/, 'hidden until the page knows Silo is active');
+  assert.match(note[0], /data-keep-plex/);
+  assert.match(note[0], /Watch on Silo\./);
+  assert.match(note[0].replace(/\s+/g, ' '), /requests and Watch Party built in/);
+  assert.match(mediaServerJs, /\[data-silo-only\]/);
+  assert.match(shareHtml, /\/media-server\.js\?v=silo-note-20261203/);
+  assert.match(readPublic('dashboard.html'), /\/media-server\.js\?v=silo-note-20261203/);
+});

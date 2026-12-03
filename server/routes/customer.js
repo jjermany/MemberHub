@@ -51,6 +51,7 @@ const {
 const settingsStore = require('../state/settings');
 const { getBranding } = require('../utils/branding');
 const { buildSiloWelcome } = require('../utils/silo-welcome');
+const { isComingFromPlex } = require('../utils/invite-email');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
@@ -699,6 +700,7 @@ function buildDashboardResponse({
       ? buildSiloWelcome({
           serverUrl: mediaServer.appUrl,
           username: siloUsernameFor(donor),
+          comingFromPlex: isComingFromPlex(donor),
         })
       : null,
     integrations: {
@@ -835,6 +837,7 @@ async function ensureCourtesyPlexAccess(donor) {
       inviteUrl,
       name: donor.name,
       subscriptionId: donor.subscriptionId,
+      comingFromPlex: isComingFromPlex(donor),
     });
     markInviteEmailSent(invite.id);
   } catch (err) {
@@ -2810,6 +2813,7 @@ router.post(
                   inviteUrl: emailInviteUrl,
                   name: trialDonor.name,
                   subscriptionId: trialDonor.subscriptionId,
+                  comingFromPlex: isComingFromPlex(trialDonor),
                 });
                 markInviteEmailSent(inviteRecord.id);
                 logEvent('invite.trial.email_sent', {

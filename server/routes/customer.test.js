@@ -1156,6 +1156,7 @@ test('customer trial invite event logs relay diagnostics without raw emails', as
   assert.equal(createInviteCalls[0].email, 'trial-plex@example.com');
   assert.equal(sentInviteEmails.length, 1);
   assert.equal(sentInviteEmails[0].to, 'trial-relay@privaterelay.appleid.com');
+  assert.equal(sentInviteEmails[0].comingFromPlex, true, 'a linked Plex account gets the migrating welcome');
 });
 
 test('customer trial invite uses plexEmail target and does not match existing users by donor email alone', async (t) => {
@@ -1507,7 +1508,7 @@ test('with Silo active the dashboard sends the Silo welcome and hides Overseerr'
   settingsStore.updateGroup('app', { overseerrBaseUrl: 'https://requests.example.com' });
 
   await withTestServer(async (client) => {
-    const donor = await signedInMember(client, { status: 'active' });
+    const donor = await signedInMember(client, { status: 'active', plexAccountId: null, plexEmail: null });
     const body = await (await client.request('/customer/session')).json();
     assert.equal(body.siloWelcome.title, 'Welcome to Silo');
     assert.deepEqual(body.siloWelcome.signIn.details.slice(0, 2), [
@@ -1515,6 +1516,7 @@ test('with Silo active the dashboard sends the Silo welcome and hides Overseerr'
       { label: 'Username', value: `${donor.email} (your email)` },
     ]);
     assert.equal(body.siloWelcome.apps.length, 2);
+    assert.match(body.siloWelcome.intro, /Silo is where you’ll watch/, 'a new member is told what Silo is');
     assert.equal(body.integrations.overseerr.enabled, false);
   });
 });
@@ -1538,10 +1540,13 @@ test('the Silo portal card ignores the address on an old Plex invite', async (t)
   settingsStore.updateGroup('silo', { baseUrl: 'https://silo.example.com' });
 
   await withTestServer(async (client) => {
-    const donor = await signedInMember(client, { status: 'active' });
+    const donor = await signedInMember(client, { status: 'active', plexAccountId: null, plexEmail: null });
+    const fresh = await (await client.request('/customer/session')).json();
+    assert.match(fresh.siloWelcome.intro, /Silo is where you’ll watch/);
     createInvite({ donorId: donor.id, inviteId: 'plex-777', inviteUrl: 'https://app.plex.tv/x', recipientEmail: 'old.plex@example.com' });
     let body = await (await client.request('/customer/session')).json();
     assert.equal(body.siloWelcome.signIn.details[1].value, `${donor.email} (your email)`);
+    assert.match(body.siloWelcome.intro, /migrating from Plex/, 'a member with a Plex invite gets the migrating welcome');
 
     createInvite({ donorId: donor.id, inviteId: 'silo-invite:5', inviteUrl: 'https://silo.example.com/invite#t', recipientEmail: 'bound@example.com' });
     body = await (await client.request('/customer/session')).json();

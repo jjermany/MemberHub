@@ -183,7 +183,7 @@ async function inviteDonor(donor, { id, label, provider }) {
 
   const emailError =
     !mediaServer.sendsOwnInviteEmail(id) && record.inviteUrl
-      ? await emailInviteLink(donor, record)
+      ? await emailInviteLink(donor, record, { comingFromPlex: sourceId === 'plex' })
       : null;
   return { outcome: 'invited', emailError };
 }
