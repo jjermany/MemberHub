@@ -130,7 +130,8 @@ Plex invites require the following values:
 - **Plex token**: generate a long-lived token from Plex and paste it here.
 - **Server UUID**: the `machineIdentifier` for the Plex server that should share libraries. Member Hub resolves the numeric
   server id automatically, so you can continue pasting the machine identifier from Plex.
-- **Library section IDs**: a comma-separated list of section IDs to share with donors.
+- **Libraries**: which libraries members may choose is set in the form's library list (see
+  [Libraries](#libraries-what-members-get) below).
 - **Allow sync/camera uploads/channels**: toggle the permissions that should be applied when creating an invite.
 
 The admin test invite button will verify these settings by creating a temporary Plex invite and emailing it to the address you provide.
@@ -155,9 +156,9 @@ members: it changes where new invites and revocations are sent.
 2. In Member Hub, open **Integrations → Silo invites** and enter the Silo
    **Server URL** (the main Silo address, not the Jellyfin-compatible port) and
    the **API key** (`sa_…`).
-3. Click **Test Silo connection**. The test checks reachability, administrator
-   access, and loads your libraries so you can choose which ones new members get.
-   With none selected, new members inherit Silo's default library access.
+3. Click **Test Silo connection**. The test checks reachability and
+   administrator access, and refreshes the form's library list (see
+   [Libraries](#libraries-what-members-get)).
 4. Choose what happens **when access ends**: disable the Silo account
    (recommended; it is re-enabled automatically if the member subscribes again)
    or delete it.
@@ -178,6 +179,9 @@ along, use **Move members to Silo** (or **Move members to Plex**) under
   they accept. Cancellations still revoke access on both servers.
 - If the target server can't be reached, nothing changes. The move is safe to
   run again: members already there or already invited are skipped.
+- Each member's library picks come along, matched by library name (so
+  "Movies" on Plex becomes "movies" on Silo). Picks with no match are dropped;
+  members with nothing that matches get the new server's defaults.
 
 How it maps:
 
@@ -191,6 +195,42 @@ How it maps:
 - Member Hub emails the claim link itself. If Silo also has SMTP configured,
   Silo may send its own invitation email too, so a member can get two emails
   for the same invite. Either link works.
+
+### Libraries: what members get
+
+Members choose the libraries they want, so their home screen only shows what
+they watch.
+
+- **Admin catalog.** Each media server form under **Integrations** lists every
+  library on that server. Mark each one **Available** (members may choose it)
+  or **Hidden** (members never see it). Changes save as you make them. The
+  list loads from the server when you open it; **Refresh** reloads it.
+  Libraries added to the server later start out **Hidden** until you make
+  them available. The first time the list loads, libraries from the old
+  "shared with new subscribers" setting (or all of them, if none were set)
+  start out Available.
+- **Members choose during setup.** After creating their account (and, on Plex,
+  linking it), a member ticks the libraries they want. Everything Available is
+  pre-ticked. Their invite is created only after this step, with exactly those
+  libraries. A member who paid but has not chosen yet is reminded on their
+  dashboard; saving their picks sends the invite.
+- **Changing later.** On Silo, members change their libraries anytime from
+  **Account → Your libraries**; it applies to their Silo account right away.
+  On Plex, libraries are set when the invite is created; members ask you for
+  changes.
+- **Per-member edits.** A subscriber's detail panel has a **Libraries**
+  section. You can tick any library, including Hidden ones, to grant it to
+  that member only. On Silo, saving applies to their account immediately (or
+  when their invite is created, if they have no account yet).
+- **Safety rules.** Hiding a library never takes it away from members who
+  already picked it. A library deleted from the server is dropped from
+  everyone's picks; if nothing is left, the member gets the Available
+  defaults. Invites you send from the admin and member moves never wait for
+  a choice: they use the member's picks, or the defaults. If the server can't
+  be reached to load the list, invites go out with the server's own default
+  access rather than waiting.
+- **Members from before this feature** keep exactly the access they have. On
+  Silo, their portal starts from the libraries their account has today.
 
 ### Running
 

@@ -81,6 +81,23 @@ function seedTestSubscribers(dbApi, { donorPassword }) {
     hadPreexistingAccess: true,
   });
 
+  // Sample library catalogs so the library pages render without a real media
+  // server. The paid supporter has not chosen yet, so they see the setup step.
+  const settingsStore = require('../server/state/settings');
+  const sampleCatalog = (ids) =>
+    JSON.stringify([
+      { id: ids[0], title: 'Movies', type: 'movie', visibility: 'available' },
+      { id: ids[1], title: 'TV Shows', type: 'show', visibility: 'available' },
+      { id: ids[2], title: 'Anime', type: 'show', visibility: 'available' },
+      { id: ids[3], title: 'Music', type: 'artist', visibility: 'available' },
+      { id: ids[4], title: 'Kids', type: 'movie', visibility: 'available' },
+      { id: ids[5], title: 'Late Night', type: 'movie', visibility: 'hidden' },
+    ]);
+  settingsStore.updateGroup('plex', { libraryCatalog: sampleCatalog(['1', '2', '3', '4', '5', '6']) });
+  settingsStore.updateGroup('silo', {
+    libraryCatalog: sampleCatalog(['lib_m', 'lib_t', 'lib_a', 'lib_u', 'lib_k', 'lib_n']),
+  });
+
   recordPayment({
     donorId: paid.id,
     paypalPaymentId: 'TEST-PAYMENT-1',

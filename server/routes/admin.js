@@ -41,6 +41,8 @@ const { requireAdmin } = require('../middleware/auth');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
 const plexService = require('../services/media-server');
+const memberLibraries = require('../services/member-libraries');
+const memberInvites = require('../services/member-invites');
 const plexProvider = require('../services/plex');
 const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
@@ -389,6 +391,7 @@ async function createTrialExtensionInvite(donor) {
       email: inviteEmail,
       friendlyName: donor.name || donor.email || inviteEmail,
       invitedId: donor.plexAccountId || undefined,
+      ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
     });
     const inviteRecord = createInviteRecord({
       donorId: donor.id,
@@ -2266,6 +2269,161 @@ router.post(
   })
 );
 
+// --- Media libraries -------------------------------------------------------
+
+function parseLibraryProvider(value) {
+  const id = String(value || '').trim().toLowerCase();
+  return plexService.getProviderById(id) ? id : null;
+}
+
+function catalogWithCounts(providerId, catalog) {
+  const counts = memberLibraries.countMembersByLibrary(providerId);
+  return catalog.map((lib) => ({ ...lib, members: counts[lib.id] || 0 }));
+}
+
+// The server's libraries, refreshed live, with Available/Hidden and how many
+// members picked each. Falls back to the saved list if the server is down.
+router.get(
+  '/media-server/libraries',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const providerId = parseLibraryProvider(req.query.provider || plexService.getProviderId());
+    if (!providerId) {
+      return res.status(400).json({ error: 'Choose plex or silo.', csrfToken: res.locals.csrfToken });
+    }
+    let catalog;
+    let warning = null;
+    try {
+      catalog = await memberLibraries.refreshCatalog(providerId);
+    } catch (err) {
+      catalog = memberLibraries.getCatalog(providerId);
+      warning = `Could not load libraries from the server: ${(err && err.message) || 'unknown error'}`;
+    }
+    return res.json({
+      provider: providerId,
+      catalog: catalogWithCounts(providerId, catalog),
+      warning,
+      csrfToken: res.locals.csrfToken,
+    });
+  })
+);
+
+router.put(
+  '/media-server/libraries',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const providerId = parseLibraryProvider(body.provider);
+    if (!providerId || !body.visibility || typeof body.visibility !== 'object') {
+      return res.status(400).json({ error: 'Send a provider and visibility map.', csrfToken: res.locals.csrfToken });
+    }
+    const catalog = memberLibraries.setVisibility(providerId, body.visibility);
+    const counts = memberLibraries.countMembersByLibrary(providerId);
+    // Hiding a library never takes it from members who already picked it.
+    const stillHeldBy = {};
+    catalog.forEach((lib) => {
+      if (lib.visibility === memberLibraries.HIDDEN && counts[lib.id]) {
+        stillHeldBy[lib.id] = counts[lib.id];
+      }
+    });
+    logEvent('media_server.libraries.visibility', { provider: providerId, visibility: body.visibility });
+    return res.json({
+      provider: providerId,
+      catalog: catalogWithCounts(providerId, catalog),
+      stillHeldBy,
+      csrfToken: res.locals.csrfToken,
+    });
+  })
+);
+
+router.get(
+  '/subscribers/:id/libraries',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const donor = getDonorById(Number.parseInt(req.params.id, 10));
+    if (!donor) {
+      return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
+    }
+    const providerId = plexService.getProviderId();
+    return res.json({
+      provider: providerId,
+      canChangeLater: plexService.canChangeLibrariesLater(providerId),
+      chosen: memberLibraries.hasChosen(donor, providerId),
+      options: await memberLibraries.getMemberLibraryOptions(donor, providerId, { includeHidden: true }),
+      csrfToken: res.locals.csrfToken,
+    });
+  })
+);
+
+router.put(
+  '/subscribers/:id/libraries',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const donor = getDonorById(Number.parseInt(req.params.id, 10));
+    if (!donor) {
+      return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
+    }
+    const providerId = plexService.getProviderId();
+    // A member held back until they chose gets their invite once the admin
+    // chooses for them.
+    const wasWaiting = memberLibraries.needsLibraryChoice(donor, providerId);
+    let saved;
+    try {
+      saved = memberLibraries.saveMemberPicks(donor, providerId, req.body && req.body.libraryIds, {
+        byAdmin: true,
+      });
+    } catch (err) {
+      if (err.statusCode === 400) {
+        return res.status(400).json({ error: err.message, csrfToken: res.locals.csrfToken });
+      }
+      throw err;
+    }
+    logEvent('donor.libraries.updated', { donorId: donor.id, provider: providerId, by: 'admin' });
+
+    let applied = false;
+    let invited = false;
+    let message = 'Saved. Applies when their invite is created.';
+    if (wasWaiting) {
+      invited = (await memberInvites.inviteMemberIfReady(saved)).invited;
+      if (invited) message = 'Saved. Their invite is on its way.';
+    } else if (plexService.canChangeLibrariesLater(providerId)) {
+      try {
+        const result = await plexService
+          .getProviderById(providerId)
+          .setUserLibraries(memberInvites.serverIdentity(saved), saved.librarySelection[providerId]);
+        if (result.success) {
+          applied = true;
+          message = 'Saved and applied to their Silo account.';
+        } else if (result.notManaged) {
+          return res.status(409).json({
+            error: 'That Silo account is an administrator; change its libraries in Silo.',
+            csrfToken: res.locals.csrfToken,
+          });
+        } else if (memberInvites.hasServerAccessOrInvite(saved)) {
+          message = 'Saved. Their Silo account does not exist yet; save again after they accept their invite.';
+        }
+      } catch (err) {
+        logger.warn('Failed to apply member libraries on Silo', { donorId: donor.id, error: err && err.message });
+        return res.status(502).json({
+          error: `Saved, but Silo could not be updated (${(err && err.message) || 'unknown error'}). Save again to retry.`,
+          csrfToken: res.locals.csrfToken,
+        });
+      }
+    } else if (memberInvites.hasServerAccessOrInvite(saved)) {
+      message = 'Saved. Plex libraries are fixed once an invite exists; this applies to their next invite.';
+    }
+
+    return res.json({
+      applied,
+      invited,
+      message,
+      chosen: true,
+      options: await memberLibraries.getMemberLibraryOptions(saved, providerId, { includeHidden: true }),
+      csrfToken: res.locals.csrfToken,
+    });
+  })
+);
+
 router.post(
   '/subscribers/:id/invite',
   requireAdmin,
@@ -2332,6 +2490,7 @@ router.post(
         email: donor.email,
         friendlyName: donor.name || donor.email,
         invitedId: donor.plexAccountId || undefined,
+        ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
       });
     } catch (err) {
       logger.error('Failed to create Plex invite for donor', {

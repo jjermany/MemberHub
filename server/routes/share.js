@@ -31,6 +31,7 @@ const {
 const settingsStore = require('../state/settings');
 const { getBranding } = require('../utils/branding');
 const logger = require('../utils/logger');
+const memberInvites = require('../services/member-invites');
 const {
   hashPassword,
   isPasswordStrong,
@@ -449,6 +450,7 @@ async function createShareResponse(
     donor,
     plexContext,
   });
+  response.libraries = donor && donor.id ? await memberInvites.getLibrarySummary(donor) : null;
 
   return { response, plexContext };
 }
@@ -1626,6 +1628,54 @@ router.post(
     });
     deleteShareLinkById(updatedLink.id);
     return res.json(response);
+  })
+);
+
+/**
+ * The share link's member, if the request carries the link's session token.
+ * Sends the error response and returns null otherwise.
+ */
+function resolveShareMember(req, res) {
+  const shareLink = getShareLinkByToken(req.params.token);
+  if (!shareLink) {
+    res.status(404).json({ error: 'Share link not found' });
+    return null;
+  }
+  if (rejectUnavailableShareLink(shareLink, res)) {
+    return null;
+  }
+  const providedSessionToken = getProvidedSessionToken(req);
+  if (!providedSessionToken || providedSessionToken !== shareLink.sessionToken) {
+    res.status(401).json({ error: 'Invalid or missing share session token' });
+    return null;
+  }
+  const donor = shareLink.donorId ? getDonorById(shareLink.donorId) : null;
+  if (!donor) {
+    res.status(409).json({ error: 'Create your account before choosing libraries.' });
+    return null;
+  }
+  return donor;
+}
+
+router.get(
+  '/:token/libraries',
+  asyncHandler(async (req, res) => {
+    const donor = resolveShareMember(req, res);
+    if (!donor) return;
+    res.json(await memberInvites.getLibraryView(donor));
+  })
+);
+
+router.put(
+  '/:token/libraries',
+  asyncHandler(async (req, res) => {
+    const donor = resolveShareMember(req, res);
+    if (!donor) return;
+    const { status, body } = await memberInvites.updateMemberLibraries(
+      donor,
+      req.body && req.body.libraryIds
+    );
+    res.status(status).json(body);
   })
 );
 

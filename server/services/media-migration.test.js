@@ -12,7 +12,7 @@ if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { db, createDonor, listInvitesForDonor } = require('../db');
+const { db, createDonor, listInvitesForDonor, getDonorById, setDonorLibrarySelection } = require('../db');
 const settingsStore = require('../state/settings');
 const silo = require('./silo');
 const plex = require('./plex');
@@ -160,4 +160,69 @@ test('moving to Plex lets Plex email its own invites and reports failures per me
 
 test('an unknown target is rejected', async () => {
   await assert.rejects(() => mediaMigration.previewMove('jellyfin'), (err) => err.statusCode === 400);
+});
+
+test('a move carries each member’s picks to the target by library title', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', visibility: 'available' },
+      { id: '2', title: 'Anime', visibility: 'available' },
+    ]),
+  });
+  settingsStore.updateGroup('silo', {
+    libraryCatalog: JSON.stringify([
+      { id: 'lib_m', title: 'movies', visibility: 'available' },
+      { id: 'lib_s', title: 'Shows', visibility: 'available' },
+    ]),
+  });
+  const chosenAt = '2026-11-01T00:00:00.000Z';
+  const { newMember, onSilo } = seedMembers();
+  setDonorLibrarySelection(newMember.id, { plex: ['1', '2'], chosenAt: { plex: chosenAt } });
+  setDonorLibrarySelection(onSilo.id, { plex: ['2'], chosenAt: { plex: chosenAt } });
+  fakeServer(t, silo, { members: ['there@example.com'], pending: ['invited@example.com'] });
+  const payloads = [];
+  stub(t, silo, 'createInvite', async (payload) => {
+    payloads.push(payload);
+    return { inviteId: 'silo-invite:1', inviteUrl: 'https://silo.example.com/c', status: 'pending', invitedAt: new Date().toISOString() };
+  });
+  stub(t, emailService, 'sendInviteEmail', async () => {});
+
+  await mediaMigration.runMove('silo');
+
+  assert.equal(payloads.length, 1);
+  assert.deepEqual(payloads[0].libraryIds, ['lib_m']);
+  const moved = getDonorById(newMember.id).librarySelection;
+  assert.deepEqual(moved.silo, ['lib_m']);
+  assert.equal(moved.chosenAt.silo, chosenAt);
+  assert.equal(getDonorById(onSilo.id).librarySelection.silo, undefined, 'members already there keep their access');
+});
+
+test('a member whose picks do not exist on the target gets its defaults', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  settingsStore.updateGroup('plex', { libraryCatalog: JSON.stringify([{ id: '2', title: 'Anime', visibility: 'available' }]) });
+  settingsStore.updateGroup('silo', {
+    libraryCatalog: JSON.stringify([
+      { id: 'lib_m', title: 'Movies', visibility: 'available' },
+      { id: 'lib_x', title: 'Hidden', visibility: 'hidden' },
+    ]),
+  });
+  const member = createDonor({ email: 'solo@example.com', name: 'Solo', status: 'active' });
+  setDonorLibrarySelection(member.id, { plex: ['2'], chosenAt: { plex: '2026-11-01T00:00:00.000Z' } });
+  fakeServer(t, silo, {});
+  const payloads = [];
+  stub(t, silo, 'createInvite', async (payload) => {
+    payloads.push(payload);
+    return { inviteId: 'silo-invite:2', inviteUrl: 'https://silo.example.com/c', status: 'pending', invitedAt: new Date().toISOString() };
+  });
+  stub(t, emailService, 'sendInviteEmail', async () => {});
+
+  await mediaMigration.runMove('silo');
+
+  assert.deepEqual(payloads[0].libraryIds, ['lib_m']);
+  assert.equal(getDonorById(member.id).librarySelection.silo, undefined);
 });

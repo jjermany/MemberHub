@@ -472,11 +472,11 @@ test('share signup page hides Apple relay advisory until needed', () => {
   );
 });
 
-test('share signup page presents one five-step onboarding journey', () => {
+test('share signup page presents one six-step onboarding journey', () => {
   const shareHtmlPath = path.join(__dirname, '..', '..', 'public', 'share.html');
   const html = fs.readFileSync(shareHtmlPath, 'utf8');
   const steps = Array.from(
-    html.matchAll(/data-journey-step="(account|verify|plex|activate|complete)"/g),
+    html.matchAll(/data-journey-step="(account|verify|plex|libraries|activate|complete)"/g),
     (match) => match[1]
   );
 
@@ -484,9 +484,18 @@ test('share signup page presents one five-step onboarding journey', () => {
     'account',
     'verify',
     'plex',
+    'libraries',
     'activate',
     'complete',
   ]);
+  assert.match(html, /data-journey-panel="libraries"/);
+  assert.match(html, /<h2 id="libraries-title">Choose your libraries<\/h2>/);
+  assert.match(html, /id="libraries-grid" class="member-library-grid" role="group"/);
+  assert.match(html, /id="libraries-continue" class="cta-button" type="button" disabled>Continue</);
+  assert.match(html, /Choose at least one library\./);
+  assert.match(html, /id="libraries-status" class="status-text" role="status"/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203/);
+  assert.match(html, /\/api\/share\/\$\{encodeURIComponent\(state\.token\)\}\/libraries/);
   assert.match(
     html,
     /<section class="surface hidden" id="invite-panel" hidden aria-hidden="true">/
@@ -535,6 +544,39 @@ test('share onboarding resolves the next required supporter step', () => {
   );
   assert.equal(
     renderer.resolveJourneyStep({ ...base, normalizedStatus: 'pending' }),
+    'activate'
+  );
+  const choose = { needsChoice: true, canChangeLater: true };
+  assert.equal(
+    renderer.resolveJourneyStep({ ...base, normalizedStatus: 'pending', libraries: choose }),
+    'libraries'
+  );
+  // A paid member whose invite waits for picks, and a courtesy member, both choose first.
+  assert.equal(renderer.resolveJourneyStep({ ...base, libraries: choose }), 'libraries');
+  assert.equal(
+    renderer.resolveJourneyStep({
+      ...base,
+      donor: { id: 1, courtesyAccess: true },
+      normalizedStatus: 'pending',
+      libraries: choose,
+    }),
+    'libraries'
+  );
+  // Earlier prerequisites still come first.
+  assert.equal(
+    renderer.resolveJourneyStep({ ...base, emailVerified: false, libraries: choose }),
+    'verify'
+  );
+  assert.equal(
+    renderer.resolveJourneyStep({ ...base, plexLinked: false, libraries: choose }),
+    'plex'
+  );
+  assert.equal(
+    renderer.resolveJourneyStep({
+      ...base,
+      normalizedStatus: 'pending',
+      libraries: { needsChoice: false, canChangeLater: false },
+    }),
     'activate'
   );
   assert.equal(
@@ -1799,4 +1841,40 @@ test('prospect link cannot claim a passwordless account by typed email alone', {
   } finally {
     await server.close();
   }
+});
+
+test('share setup lists and saves library picks with the share session token', { concurrency: false }, async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', type: 'movie', visibility: 'available' },
+      { id: '2', title: 'TV Shows', type: 'show', visibility: 'available' },
+    ]),
+  });
+  const server = await startServer(createApp());
+  t.after(() => server.close());
+
+  const donor = createDonor({ email: 'share-libs@example.com', name: 'S', status: 'pending' });
+  const shareLink = createOrUpdateShareLink({ donorId: donor.id, token: 'libs-token', sessionToken: 'libs-session' });
+  const auth = { Authorization: `Bearer ${shareLink.sessionToken}` };
+
+  const view = await requestJson(server, 'GET', `/share/${shareLink.token}`);
+  assert.deepEqual(view.body.libraries, { needsChoice: true, canChangeLater: false });
+
+  const anonymous = await requestJson(server, 'GET', `/share/${shareLink.token}/libraries`);
+  assert.equal(anonymous.status, 401);
+
+  const listed = await requestJson(server, 'GET', `/share/${shareLink.token}/libraries`, { headers: auth });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.options.map((o) => o.title), ['Movies', 'TV Shows']);
+
+  const saved = await requestJson(server, 'PUT', `/share/${shareLink.token}/libraries`, {
+    headers: auth,
+    body: { libraryIds: ['1'] },
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.plex, ['1']);
+
+  const after = await requestJson(server, 'GET', `/share/${shareLink.token}`);
+  assert.equal(after.body.libraries.needsChoice, false);
 });

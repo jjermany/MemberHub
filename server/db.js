@@ -299,6 +299,13 @@ function ensureDonorPendingEmailColumn() {
   }
 }
 
+function ensureDonorLibrarySelectionColumn() {
+  const columns = db.prepare("PRAGMA table_info('donors')").all();
+  if (!columns.some((column) => column.name === 'library_selection')) {
+    db.exec('ALTER TABLE donors ADD COLUMN library_selection TEXT');
+  }
+}
+
 function ensureProspectsTableColumns() {
   const columns = db.prepare("PRAGMA table_info('prospects')").all();
   if (columns.length === 0) {
@@ -626,6 +633,7 @@ ensureDonorEmailVerifiedColumn();
 ensureDonorPlexColumns();
 ensureDonorAccessExpirationColumn();
 ensureDonorPendingEmailColumn();
+ensureDonorLibrarySelectionColumn();
 ensureDonorSubscriptionOptional();
 ensureDonorTwoFactorColumns();
 ensurePaymentProviderColumn();
@@ -1252,6 +1260,16 @@ const statements = {
   ),
 };
 
+function parseLibrarySelection(value) {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+}
+
 function mapDonor(row) {
   if (!row) return null;
   return {
@@ -1278,6 +1296,7 @@ function mapDonor(row) {
     emailVerified: Boolean(row.email_verified_at),
     pendingEmail: row.pending_email || null,
     hadPreexistingAccess: Boolean(row.had_preexisting_access),
+    librarySelection: parseLibrarySelection(row.library_selection),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1951,6 +1970,28 @@ function setDonorPendingEmail(donorId, email) {
     'UPDATE donors SET pending_email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
   ).run(value || null, donorId);
   return mapDonor(statements.getDonorById.get(donorId));
+}
+
+/**
+ * Stores a member's library picks (see services/member-libraries.js for the
+ * shape). Passing null clears them.
+ */
+function setDonorLibrarySelection(donorId, selection) {
+  if (!donorId) {
+    throw new Error('donorId is required to set library picks');
+  }
+  db.prepare(
+    'UPDATE donors SET library_selection = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+  ).run(selection ? JSON.stringify(selection) : null, donorId);
+  return mapDonor(statements.getDonorById.get(donorId));
+}
+
+/** Every donor's id and library picks, for per-library member counts. */
+function listDonorLibrarySelections() {
+  return db
+    .prepare('SELECT id, library_selection FROM donors WHERE library_selection IS NOT NULL')
+    .all()
+    .map((row) => ({ id: row.id, librarySelection: parseLibrarySelection(row.library_selection) }));
 }
 
 function updateDonorContact(donorId, { email, name }) {
@@ -2778,6 +2819,8 @@ function destroyCustomerSessions(donorId, exceptSid = null) {
 module.exports = {
   destroyCustomerSessions,
   setDonorPendingEmail,
+  setDonorLibrarySelection,
+  listDonorLibrarySelections,
   db,
   upsertDonor,
   updateDonorStatus,

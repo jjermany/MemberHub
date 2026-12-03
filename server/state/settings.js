@@ -55,6 +55,7 @@ const DEFAULT_SETTINGS = {
     token: '',
     serverIdentifier: '',
     librarySectionIds: '',
+    libraryCatalog: '',
     allowSync: false,
     allowCameraUpload: false,
     allowChannels: false,
@@ -66,6 +67,7 @@ const DEFAULT_SETTINGS = {
     baseUrl: '',
     apiKey: '',
     libraryIds: '',
+    libraryCatalog: '',
     revokeMode: 'disable',
   },
   health: {

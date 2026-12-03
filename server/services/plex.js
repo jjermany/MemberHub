@@ -820,6 +820,7 @@ function mapSharedLibrariesFromResponse(data) {
         library.name ||
         (library.librarySectionTitle || library.sectionTitle) ||
         null,
+      ...(library.type ? { type: String(library.type) } : {}),
     }))
     .filter((library) => library.id || library.title);
 }
@@ -2052,7 +2053,7 @@ function normalizeLibraryList(libraries) {
         return null;
       }
       const title = library.title ? String(library.title).trim() : '';
-      return { id, title: title || id };
+      return library.type ? { id, title: title || id, type: library.type } : { id, title: title || id };
     })
     .filter((library) => {
       if (!library) {
@@ -3389,6 +3390,23 @@ async function verifyConnection(overrideSettings) {
   };
 }
 
+/**
+ * Every library on the server as [{ id, title, type }], with ids in the form
+ * createInvite accepts (the same list the connection test reports).
+ */
+async function listLibraries(overrideSettings) {
+  const { libraries, details } = await verifyConnection(overrideSettings);
+  const result = (libraries || []).map((library) => ({
+    id: library.id,
+    title: library.title,
+    type: library.type || undefined,
+  }));
+  // The old default selection, translated to the same ids, seeds the first
+  // library catalog (member-libraries.refreshCatalog).
+  result.legacyDefaultIds = (details && details.librarySectionIds) || [];
+  return result;
+}
+
 async function authenticateAccount({ email, password } = {}, overrideSettings) {
   const normalizedEmail = email ? String(email).trim() : '';
   if (!normalizedEmail) {
@@ -3482,5 +3500,6 @@ module.exports = {
   getCurrentPlexShares,
   checkDonorHasPlexShare,
   verifyConnection,
+  listLibraries,
   getOrResolveServerIdentifier,
 };

@@ -27,6 +27,7 @@
     <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <script src="/media-server.js?v=accent-20261203"></script>
+    <script src="/library-picker.js?v=libraries-20261203"></script>
     <script>
       (() => {
         try {
@@ -106,7 +107,8 @@
         margin: var(--space-2) 0 0;
         padding: 0;
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
         gap: var(--space-2);
       }
       .journey-progress li {
@@ -637,6 +639,7 @@
       }
       @media (max-width: 640px) {
         .journey-progress {
+          grid-auto-flow: row;
           grid-template-columns: 1fr;
           gap: 10px;
         }
@@ -812,7 +815,7 @@
         100% { background-color: transparent; }
       }
     </style>
-    <link rel="stylesheet" href="/ui.css?v=layout-focus-20261031" />
+    <link rel="stylesheet" href="/ui.css?v=libraries-20261203" />
   </head>
   <body>
     <button id="theme-toggle" type="button" class="theme-toggle" aria-label="Toggle theme">
@@ -847,15 +850,20 @@
               <span class="journey-progress-marker" data-step-number="3">3</span>
               <span class="journey-progress-label">Connect Plex</span>
             </li>
-            <li data-journey-step="activate" data-state="upcoming">
+            <li data-journey-step="libraries" data-state="upcoming">
               <span class="journey-progress-marker" data-step-number="4">4</span>
+              <span class="journey-progress-label">Libraries</span>
+            </li>
+            <li data-journey-step="activate" data-state="upcoming">
+              <span class="journey-progress-marker" data-step-number="5">5</span>
               <span id="activate-progress-label" class="journey-progress-label">Activate</span>
             </li>
             <li data-journey-step="complete" data-state="upcoming">
-              <span class="journey-progress-marker" data-step-number="5">5</span>
+              <span class="journey-progress-marker" data-step-number="6">6</span>
               <span class="journey-progress-label">Complete</span>
             </li>
           </ol>
+          <p id="journey-notice" class="status-text success hidden" role="status" aria-live="polite"></p>
         </header>
 
         <section
@@ -864,7 +872,7 @@
           data-journey-panel="account"
           tabindex="-1"
         >
-          <span class="stage-kicker">Step 1 of 5</span>
+          <span class="stage-kicker">Step 1 of 6</span>
           <h2 id="account-title">Create your supporter account</h2>
           <p id="account-description" class="muted">
             Save the email and password you’ll use for Member Hub. We’ll send
@@ -955,7 +963,7 @@
           tabindex="-1"
           hidden
         >
-          <span class="stage-kicker">Step 2 of 5</span>
+          <span class="stage-kicker">Step 2 of 6</span>
           <h2>Verify your email</h2>
           <p class="muted">
             We sent a verification link to
@@ -985,7 +993,7 @@
           tabindex="-1"
           hidden
         >
-          <span class="stage-kicker">Step 3 of 5</span>
+          <span class="stage-kicker">Step 3 of 6</span>
           <h2>Connect the Plex account you stream with</h2>
           <p class="muted">
             Plex authentication happens securely from your supporter dashboard.
@@ -1011,12 +1019,33 @@
 
         <section
           class="surface journey-stage hidden"
+          id="libraries-panel"
+          data-journey-panel="libraries"
+          tabindex="-1"
+          hidden
+        >
+          <span class="stage-kicker">Step 4 of 6</span>
+          <h2 id="libraries-title">Choose your libraries</h2>
+          <p id="libraries-lede" class="muted">
+            Pick what shows up on your home screen. You can change this anytime
+            from your member portal.
+          </p>
+          <div id="libraries-grid" class="member-library-grid" role="group" aria-labelledby="libraries-title"></div>
+          <div class="member-library-actions">
+            <button id="libraries-continue" class="cta-button" type="button" disabled>Continue</button>
+            <p id="libraries-hint" class="muted small member-library-hint hidden">Choose at least one library.</p>
+          </div>
+          <p id="libraries-status" class="status-text" role="status" aria-live="polite"></p>
+        </section>
+
+        <section
+          class="surface journey-stage hidden"
           id="payment-panel"
           data-journey-panel="activate"
           tabindex="-1"
           hidden
         >
-          <span class="stage-kicker">Step 4 of 5</span>
+          <span class="stage-kicker">Step 5 of 6</span>
           <h2>Activate your access</h2>
           <p id="payment-description" class="muted">
             Start with seven days of access and no payment information, or
@@ -1047,7 +1076,7 @@
           tabindex="-1"
           hidden
         >
-          <span class="stage-kicker">Step 5 of 5</span>
+          <span class="stage-kicker">Step 6 of 6</span>
           <div class="completion-mark" aria-hidden="true">✓</div>
           <h2 id="completion-title">Your access setup is complete</h2>
           <p id="completion-description" class="muted">
@@ -1161,6 +1190,13 @@
         hasSevereIssue: false,
         trialRequestPending: false,
         currentJourneyStep: '',
+        libraries: {
+          donorId: null,
+          view: null,
+          loading: false,
+          saving: false,
+          notice: '',
+        },
       };
       let inviteIntent = 'referral';
       const DEFAULT_TRIAL_MESSAGE =
@@ -1184,6 +1220,12 @@
           (panel) => [panel.dataset.journeyPanel, panel]
         )
       );
+      const journeyNotice = document.getElementById('journey-notice');
+      const librariesLede = document.getElementById('libraries-lede');
+      const librariesGrid = document.getElementById('libraries-grid');
+      const librariesContinue = document.getElementById('libraries-continue');
+      const librariesHint = document.getElementById('libraries-hint');
+      const librariesStatus = document.getElementById('libraries-status');
       const accountDescription = document.getElementById('account-description');
       const accountTitle = document.getElementById('account-title');
       const complimentaryAccessNote = document.getElementById(
@@ -1841,7 +1883,7 @@
         }
       }
 
-      const JOURNEY_STEPS = ['account', 'verify', 'plex', 'activate', 'complete'];
+      const JOURNEY_STEPS = ['account', 'verify', 'plex', 'libraries', 'activate', 'complete'];
       const JOURNEY_COPY = {
         account: {
           title: 'Create your supporter account.',
@@ -1859,6 +1901,11 @@
           title: 'Connect the right Plex account.',
           lead:
             'Continue in your supporter dashboard and authenticate the Plex identity you use for streaming.',
+        },
+        libraries: {
+          title: 'Choose your libraries.',
+          lead:
+            'Pick the libraries you want. Your invite is created as soon as you choose.',
         },
         activate: {
           title: 'Activate your access.',
@@ -1888,6 +1935,11 @@
           title: 'Connect the Plex account you stream with.',
           lead:
             'Connect your Plex identity to finish complimentary access setup. No subscription is required.',
+        },
+        libraries: {
+          title: 'Choose your libraries.',
+          lead:
+            'Pick the libraries you want. Your invite is created as soon as you choose.',
         },
         complete: {
           title: 'Your complimentary access is ready.',
@@ -1965,12 +2017,154 @@
         }
       }
 
+      /* Library choice step: the invite waits until the member picks. */
+      function getLibraryPicker() {
+        return window.MemberHubLibraryPicker || null;
+      }
+
+      function setLibrariesStatus(message, tone) {
+        if (!librariesStatus) {
+          return;
+        }
+        librariesStatus.textContent = message || '';
+        librariesStatus.className = tone ? `status-text ${tone}` : 'status-text';
+      }
+
+      function showJourneyNotice() {
+        if (!journeyNotice) {
+          return;
+        }
+        const message = state.libraries.notice;
+        journeyNotice.textContent = message || '';
+        journeyNotice.classList.toggle('hidden', !message);
+      }
+
+      function updateLibrariesContinue() {
+        const picker = getLibraryPicker();
+        const loaded = Boolean(state.libraries.view);
+        const count = picker && loaded ? picker.selectedIds(librariesGrid).length : 0;
+        if (librariesContinue) {
+          librariesContinue.disabled =
+            !loaded || count === 0 || state.libraries.saving || state.libraries.loading;
+          librariesContinue.textContent = state.libraries.saving ? 'Saving…' : 'Continue';
+        }
+        if (librariesHint) {
+          librariesHint.classList.toggle('hidden', !loaded || count > 0);
+        }
+      }
+
+      function renderShareLibraries(view) {
+        const picker = getLibraryPicker();
+        state.libraries.view = view;
+        if (librariesLede && picker) {
+          librariesLede.textContent = picker.setupCopy(Boolean(view && view.canChangeLater));
+        }
+        if (picker) {
+          picker.render(librariesGrid, view && view.options, {
+            onChange: updateLibrariesContinue,
+          });
+        }
+        updateLibrariesContinue();
+      }
+
+      function prepareShareLibraries(donor) {
+        const donorId = donor && donor.id ? donor.id : null;
+        if (state.libraries.donorId === donorId && (state.libraries.view || state.libraries.loading)) {
+          return;
+        }
+        state.libraries.donorId = donorId;
+        state.libraries.view = null;
+        loadShareLibraries();
+      }
+
+      async function loadShareLibraries() {
+        if (!state.token || !state.sessionToken || typeof fetch !== 'function') {
+          return;
+        }
+        state.libraries.loading = true;
+        updateLibrariesContinue();
+        setLibrariesStatus('Loading your libraries…', 'info');
+        try {
+          const response = await fetch(
+            `/api/share/${encodeURIComponent(state.token)}/libraries`,
+            { headers: { Authorization: `Bearer ${state.sessionToken}` } }
+          );
+          const payload = await readJsonResponse(response);
+          if (!response.ok) {
+            throw new Error(payload.error || 'Unable to load libraries. Refresh and try again.');
+          }
+          state.libraries.loading = false;
+          renderShareLibraries(payload);
+          setLibrariesStatus(
+            Array.isArray(payload.options) && payload.options.length
+              ? ''
+              : 'No libraries are available yet. Refresh in a moment.',
+            Array.isArray(payload.options) && payload.options.length ? '' : 'info'
+          );
+        } catch (err) {
+          setLibrariesStatus(err.message, 'error');
+        } finally {
+          state.libraries.loading = false;
+          updateLibrariesContinue();
+        }
+      }
+
+      async function saveShareLibraries() {
+        const picker = getLibraryPicker();
+        if (!picker || state.libraries.saving || !state.sessionToken) {
+          return;
+        }
+        const libraryIds = picker.selectedIds(librariesGrid);
+        if (!libraryIds.length) {
+          updateLibrariesContinue();
+          return;
+        }
+        state.libraries.saving = true;
+        picker.setBusy(librariesGrid, true);
+        updateLibrariesContinue();
+        setLibrariesStatus('Saving your libraries…', 'info');
+        try {
+          const response = await fetch(
+            `/api/share/${encodeURIComponent(state.token)}/libraries`,
+            {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${state.sessionToken}`,
+              },
+              body: JSON.stringify({ libraryIds }),
+            }
+          );
+          const payload = await readJsonResponse(response);
+          if (!response.ok) {
+            throw new Error(payload.error || 'Unable to save your libraries. Try again.');
+          }
+          const message = payload.message || 'Saved.';
+          state.libraries.notice = message;
+          setLibrariesStatus(message, 'success');
+          await loadShareData({ silent: true });
+        } catch (err) {
+          setLibrariesStatus(err.message, 'error');
+        } finally {
+          state.libraries.saving = false;
+          picker.setBusy(librariesGrid, false);
+          updateLibrariesContinue();
+        }
+      }
+
+      if (librariesContinue) {
+        librariesContinue.addEventListener('click', () => {
+          saveShareLibraries();
+        });
+      }
+
       function resolveJourneyStep({
         donor,
         accountReady,
         emailVerified,
         plexLinked,
         normalizedStatus,
+        libraries,
       }) {
         if (!donor || !accountReady) {
           return 'account';
@@ -1980,6 +2174,9 @@
         }
         if (!plexLinked) {
           return 'plex';
+        }
+        if (libraries && libraries.needsChoice) {
+          return 'libraries';
         }
         if (donor && donor.courtesyAccess) {
           return 'complete';
@@ -1998,6 +2195,7 @@
         normalizedStatus,
         trialCountdownLabel,
         trialExpiresLabel,
+        libraries,
       }) {
         const nextStep = resolveJourneyStep({
           donor,
@@ -2005,6 +2203,7 @@
           emailVerified,
           plexLinked,
           normalizedStatus,
+          libraries,
         });
         showJourneyStep(nextStep, {
           focus: Boolean(
@@ -2015,6 +2214,9 @@
         if (verificationEmail) {
           verificationEmail.textContent =
             donor && donor.email ? donor.email : 'your email address';
+        }
+        if (nextStep === 'libraries') {
+          prepareShareLibraries(donor);
         }
         if (verificationStatus && nextStep === 'verify') {
           verificationStatus.textContent =
@@ -2410,7 +2612,9 @@
           normalizedStatus,
           trialCountdownLabel,
           trialExpiresLabel,
+          libraries: data.libraries || null,
         });
+        showJourneyNotice();
       }
 
       async function loadShareData(options = {}) {

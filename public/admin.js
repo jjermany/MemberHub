@@ -231,6 +231,15 @@
 
       // Donor state
       let selectedDonorId = null;
+      const libraryCatalogs = {
+        plex: createLibraryCatalogEntry(),
+        silo: createLibraryCatalogEntry(),
+      };
+      let donorLibrariesState = createDonorLibrariesState(null);
+      const LIBRARY_CATALOG_STALE_MS = 60 * 1000;
+      const LIBRARY_SAVED_FEEDBACK_MS = 2500;
+      // Set once the catalog code below has run (the view can be restored earlier).
+      let libraryCatalogReady = false;
       let currentFilter = 'all';
       let currentAccessFilter = 'all';
       let currentSort = 'updated-desc';
@@ -269,45 +278,6 @@
           (form) => form && form.dataset && form.dataset.dirty === 'true'
         );
       }
-      const plexLibraryPicker = settingsPanel
-        ? settingsPanel.querySelector('[data-library-picker]')
-        : null;
-      const plexLibraryInput = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-input]')
-        : null;
-      const plexLibraryToggle = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-toggle]')
-        : null;
-      const plexLibraryToggleValue = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-toggle-value]')
-        : null;
-      const plexLibraryCount = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-count]')
-        : null;
-      const plexLibraryDropdown = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-dropdown]')
-        : null;
-      const plexLibraryOptions = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-options]')
-        : null;
-      const plexLibraryEmpty = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-empty]')
-        : null;
-      const plexLibraryHelp = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-help]')
-        : null;
-      const plexLibrarySummary = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-summary]')
-        : null;
-      const plexLibraryClearButton = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-clear]')
-        : null;
-      const plexLibraryApplyButton = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-apply]')
-        : null;
-      const plexLibrarySelectAllButton = plexLibraryPicker
-        ? plexLibraryPicker.querySelector('[data-library-select-all]')
-        : null;
       const paypalPlanSection = document.getElementById('paypal-plan-management');
       const paypalPlanBody = document.getElementById('paypal-plan-body');
       const paypalPlanManageLink = document.getElementById('paypal-plan-manage-link');
@@ -572,6 +542,10 @@
         }
         activeDashboardView = normalized;
         applyActiveDashboardView();
+
+        if (activeDashboardView === 'integration') {
+          maybeLoadVisibleLibraryCatalogs({ maxAgeMs: LIBRARY_CATALOG_STALE_MS });
+        }
 
         if (activeDashboardView === 'support' && state.authenticated) {
           loadSupportRequests({ silent: true });
@@ -872,7 +846,6 @@
         pendingTwoFactorSetup: null,
         timezone: null,
         plex: null,
-        plexLibraries: null,
         support: {
           threads: [],
           activeThreadId: null,
@@ -1884,6 +1857,671 @@
               ? `Unsaved: ${MEDIA_SERVER_LABELS[saved]} is still active. Configure and test ${MEDIA_SERVER_LABELS[chosen]} below, then save this choice.`
               : `${MEDIA_SERVER_LABELS[saved]} is active. New invites and revocations use it.`;
         }
+        maybeLoadVisibleLibraryCatalogs();
+      }
+
+      // --- Library catalog (Integrations) ----------------------------------
+      // Each provider form has one catalog. Available/Hidden changes save
+      // immediately; the form's own Save button never touches them.
+
+      function createLibraryCatalogEntry() {
+        return {
+          catalog: null,
+          warning: null,
+          error: '',
+          loading: false,
+          loadedAt: 0,
+          requestSeq: 0,
+          saving: {},
+          feedback: {},
+        };
+      }
+
+      function libraryTypeIcon(type) {
+        const value = String(type || '').trim().toLowerCase();
+        if (value === 'movie' || value === 'movies') return 'film';
+        if (value === 'show' || value === 'shows' || value === 'tvshows' || value === 'tv') return 'tv';
+        if (value === 'artist' || value === 'music') return 'music';
+        if (value === 'photo' || value === 'photos') return 'image';
+        return 'library';
+      }
+
+      function formatLibraryMemberCount(value) {
+        const count = Number(value) || 0;
+        if (count <= 0) return 'No members';
+        return count === 1 ? '1 member' : `${count} members`;
+      }
+
+      function createLucideIcon(name, className) {
+        const icon = document.createElement('i');
+        icon.setAttribute('data-lucide', name);
+        icon.setAttribute('aria-hidden', 'true');
+        if (className) icon.className = className;
+        return icon;
+      }
+
+      function refreshLucideIcons() {
+        if (typeof lucide !== 'undefined' && lucide && typeof lucide.createIcons === 'function') {
+          lucide.createIcons();
+        }
+      }
+
+      function normalizeCatalogLibrary(library) {
+        if (!library || library.id == null || String(library.id) === '') return null;
+        return {
+          id: String(library.id),
+          title: library.title ? String(library.title) : 'Untitled library',
+          type: library.type ? String(library.type) : '',
+          visibility: library.visibility === 'hidden' ? 'hidden' : 'available',
+          members: Number(library.members) || 0,
+        };
+      }
+
+      function getLibraryCatalogContainer(provider) {
+        return document.querySelector(`[data-library-catalog="${provider}"]`);
+      }
+
+      function isLibraryCatalogVisible(container) {
+        const form = container ? container.closest('form') : null;
+        return Boolean(container && !(form && form.hidden));
+      }
+
+      function ensureLibraryCatalogLoaded(provider, { maxAgeMs = Infinity } = {}) {
+        const entry = libraryCatalogs[provider];
+        if (!entry || !state.authenticated || entry.loading) return;
+        const neverLoaded = !entry.catalog && !entry.error;
+        const stale = entry.loadedAt > 0 && Date.now() - entry.loadedAt > maxAgeMs;
+        if (neverLoaded || stale) {
+          loadLibraryCatalog(provider);
+        }
+      }
+
+      function maybeLoadVisibleLibraryCatalogs(options = {}) {
+        if (!libraryCatalogReady) return;
+        if (activeDashboardView !== 'integration' || !state.authenticated || !state.settings) {
+          return;
+        }
+        Object.keys(libraryCatalogs).forEach((provider) => {
+          if (isLibraryCatalogVisible(getLibraryCatalogContainer(provider))) {
+            ensureLibraryCatalogLoaded(provider, options);
+          }
+        });
+      }
+
+      function resetLibraryCatalogs() {
+        Object.keys(libraryCatalogs).forEach((provider) => {
+          const entry = libraryCatalogs[provider];
+          Object.values(entry.feedback).forEach((item) => {
+            if (item && item.timer) clearTimeout(item.timer);
+          });
+          libraryCatalogs[provider] = createLibraryCatalogEntry();
+          // Drop any response still in flight for the old session.
+          libraryCatalogs[provider].requestSeq = entry.requestSeq + 1;
+          renderLibraryCatalog(provider);
+        });
+      }
+
+      async function loadLibraryCatalog(provider) {
+        const entry = libraryCatalogs[provider];
+        if (!entry) return;
+        entry.requestSeq += 1;
+        const seq = entry.requestSeq;
+        entry.loading = true;
+        renderLibraryCatalog(provider);
+        try {
+          const data = await api(
+            `/api/admin/media-server/libraries?provider=${encodeURIComponent(provider)}`
+          );
+          if (seq !== libraryCatalogs[provider].requestSeq) return;
+          entry.catalog = (Array.isArray(data && data.catalog) ? data.catalog : [])
+            .map(normalizeCatalogLibrary)
+            .filter(Boolean);
+          entry.warning = data && data.warning ? String(data.warning) : null;
+          entry.error = '';
+          entry.loadedAt = Date.now();
+        } catch (err) {
+          if (seq !== libraryCatalogs[provider].requestSeq) return;
+          entry.error = (err && err.message) || 'Could not load libraries.';
+          entry.loadedAt = Date.now();
+        } finally {
+          if (seq === libraryCatalogs[provider].requestSeq) {
+            entry.loading = false;
+            renderLibraryCatalog(provider);
+          }
+        }
+      }
+
+      function setLibraryRowFeedback(provider, libraryId, feedback) {
+        const entry = libraryCatalogs[provider];
+        if (!entry) return;
+        const previous = entry.feedback[libraryId];
+        if (previous && previous.timer) clearTimeout(previous.timer);
+        if (!feedback) {
+          delete entry.feedback[libraryId];
+          return;
+        }
+        const next = { ...feedback };
+        if (feedback.autoClearMs) {
+          next.timer = setTimeout(() => {
+            if (libraryCatalogs[provider].feedback[libraryId] === next) {
+              delete libraryCatalogs[provider].feedback[libraryId];
+              renderLibraryCatalog(provider);
+            }
+          }, feedback.autoClearMs);
+        }
+        entry.feedback[libraryId] = next;
+      }
+
+      function buildLibraryCatalogSkeleton() {
+        const fragment = document.createDocumentFragment();
+        for (let index = 0; index < 3; index += 1) {
+          const row = document.createElement('li');
+          row.className = 'library-catalog-row library-catalog-row--skeleton';
+          row.setAttribute('aria-hidden', 'true');
+          row.innerHTML =
+            '<span class="library-catalog-icon"></span>' +
+            '<span class="library-catalog-main"><span class="library-skeleton-bar"></span>' +
+            '<span class="library-skeleton-bar library-skeleton-bar--short"></span></span>' +
+            '<span class="library-skeleton-pill"></span>';
+          fragment.appendChild(row);
+        }
+        return fragment;
+      }
+
+      function buildLibraryCatalogRow(provider, library) {
+        const entry = libraryCatalogs[provider];
+        const saving = Boolean(entry.saving[library.id]);
+        const row = document.createElement('li');
+        row.className = 'library-catalog-row';
+        row.dataset.libraryId = library.id;
+        row.dataset.visibility = library.visibility;
+        if (saving) row.setAttribute('aria-busy', 'true');
+
+        const icon = document.createElement('span');
+        icon.className = 'library-catalog-icon';
+        icon.appendChild(createLucideIcon(libraryTypeIcon(library.type)));
+
+        const main = document.createElement('div');
+        main.className = 'library-catalog-main';
+        const title = document.createElement('span');
+        title.className = 'library-catalog-title';
+        title.textContent = library.title;
+        const meta = document.createElement('span');
+        meta.className = 'library-catalog-meta';
+        meta.textContent = formatLibraryMemberCount(library.members);
+        main.append(title, meta);
+
+        const feedback = entry.feedback[library.id];
+        const status = document.createElement('span');
+        status.className = 'library-catalog-row-status';
+        status.setAttribute('role', 'status');
+        if (saving) {
+          status.dataset.tone = 'pending';
+          status.textContent = 'Saving…';
+        } else if (feedback) {
+          status.dataset.tone = feedback.tone;
+          if (feedback.tone === 'success') {
+            status.appendChild(createLucideIcon('check'));
+          }
+          status.appendChild(document.createTextNode(feedback.text));
+        }
+        main.appendChild(status);
+
+        const group = document.createElement('div');
+        group.className = 'library-segment';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', `Who can choose ${library.title}`);
+        [
+          ['available', 'Available'],
+          ['hidden', 'Hidden'],
+        ].forEach(([value, label]) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'library-segment-option';
+          button.dataset.libraryVisibility = value;
+          button.textContent = label;
+          button.setAttribute('aria-pressed', library.visibility === value ? 'true' : 'false');
+          // aria-disabled (not disabled) so keyboard focus survives the save.
+          if (saving) button.setAttribute('aria-disabled', 'true');
+          group.appendChild(button);
+        });
+
+        row.append(icon, main, group);
+        return row;
+      }
+
+      function renderLibraryCatalog(provider) {
+        const container = getLibraryCatalogContainer(provider);
+        const entry = libraryCatalogs[provider];
+        if (!container || !entry) return;
+        const list = container.querySelector('[data-library-catalog-list]');
+        const note = container.querySelector('[data-library-catalog-note]');
+        const empty = container.querySelector('[data-library-catalog-empty]');
+        const refresh = container.querySelector('[data-library-catalog-refresh]');
+        if (!list) return;
+
+        // Re-rendering replaces the buttons; keep keyboard focus where it was.
+        const active = document.activeElement;
+        let focusKey = null;
+        if (active && container.contains(active) && active.dataset && active.dataset.libraryVisibility) {
+          const activeRow = active.closest('[data-library-id]');
+          if (activeRow) {
+            focusKey = { id: activeRow.dataset.libraryId, visibility: active.dataset.libraryVisibility };
+          }
+        }
+
+        container.setAttribute('aria-busy', entry.loading ? 'true' : 'false');
+        if (refresh) {
+          refresh.disabled = entry.loading;
+          refresh.classList.toggle('is-refreshing', entry.loading);
+        }
+
+        if (note) {
+          let text = '';
+          let tone = '';
+          if (entry.error) {
+            text = entry.catalog && entry.catalog.length
+              ? `Showing the last list — ${entry.error}`
+              : entry.error;
+            tone = 'error';
+          } else if (entry.warning) {
+            text = `Showing saved list — ${entry.warning}`;
+            tone = 'warning';
+          }
+          note.textContent = text;
+          note.dataset.tone = tone;
+          note.hidden = !text;
+        }
+
+        const catalog = entry.catalog;
+        if (!catalog) {
+          list.replaceChildren();
+          if (entry.loading) {
+            list.appendChild(buildLibraryCatalogSkeleton());
+          }
+          list.hidden = !entry.loading;
+          if (empty) empty.hidden = true;
+          return;
+        }
+
+        if (!catalog.length) {
+          list.replaceChildren();
+          list.hidden = true;
+          if (empty) empty.hidden = false;
+          refreshLucideIcons();
+          return;
+        }
+
+        if (empty) empty.hidden = true;
+        list.hidden = false;
+        list.replaceChildren(...catalog.map((library) => buildLibraryCatalogRow(provider, library)));
+        refreshLucideIcons();
+
+        if (focusKey) {
+          const rows = Array.from(list.querySelectorAll('[data-library-id]'));
+          const row = rows.find((item) => item.dataset.libraryId === focusKey.id);
+          const target = row
+            ? row.querySelector(`[data-library-visibility="${focusKey.visibility}"]`)
+            : null;
+          if (target) target.focus({ preventScroll: true });
+        }
+      }
+
+      async function setLibraryVisibility(provider, libraryId, visibility) {
+        const entry = libraryCatalogs[provider];
+        if (!entry || !Array.isArray(entry.catalog)) return;
+        const library = entry.catalog.find((item) => item.id === libraryId);
+        if (!library || library.visibility === visibility || entry.saving[libraryId]) return;
+
+        const previous = library.visibility;
+        library.visibility = visibility;
+        entry.saving[libraryId] = true;
+        setLibraryRowFeedback(provider, libraryId, null);
+        renderLibraryCatalog(provider);
+
+        try {
+          const data = await api('/api/admin/media-server/libraries', {
+            method: 'PUT',
+            body: { provider, visibility: { [libraryId]: visibility } },
+          });
+          if (libraryCatalogs[provider] !== entry) return;
+          if (Array.isArray(data && data.catalog)) {
+            const next = data.catalog.map(normalizeCatalogLibrary).filter(Boolean);
+            // Rows with their own save still in flight keep what the admin picked.
+            next.forEach((item) => {
+              if (item.id !== libraryId && entry.saving[item.id]) {
+                const current = entry.catalog.find((existing) => existing.id === item.id);
+                if (current) item.visibility = current.visibility;
+              }
+            });
+            entry.catalog = next;
+            // A list request that started before this save would undo it.
+            entry.requestSeq += 1;
+            entry.loading = false;
+          }
+          const held = Number(data && data.stillHeldBy && data.stillHeldBy[libraryId]) || 0;
+          if (visibility === 'hidden' && held > 0) {
+            setLibraryRowFeedback(provider, libraryId, {
+              tone: 'note',
+              text: `Saved. ${held === 1 ? '1 member keeps' : `${held} members keep`} it until they remove it.`,
+            });
+          } else {
+            setLibraryRowFeedback(provider, libraryId, {
+              tone: 'success',
+              text: 'Saved',
+              autoClearMs: LIBRARY_SAVED_FEEDBACK_MS,
+            });
+          }
+        } catch (err) {
+          if (libraryCatalogs[provider] !== entry) return;
+          const current = entry.catalog.find((item) => item.id === libraryId);
+          if (current) current.visibility = previous;
+          setLibraryRowFeedback(provider, libraryId, {
+            tone: 'error',
+            text: (err && err.message) || 'Could not save. Try again.',
+          });
+        } finally {
+          if (libraryCatalogs[provider] === entry) {
+            delete entry.saving[libraryId];
+            renderLibraryCatalog(provider);
+          }
+        }
+      }
+
+      document.querySelectorAll('[data-library-catalog]').forEach((container) => {
+        const provider = container.dataset.libraryCatalog;
+        if (!libraryCatalogs[provider]) return;
+        container.addEventListener('click', (event) => {
+          const refresh = event.target.closest('[data-library-catalog-refresh]');
+          if (refresh) {
+            event.preventDefault();
+            if (!refresh.disabled) loadLibraryCatalog(provider);
+            return;
+          }
+          const option = event.target.closest('[data-library-visibility]');
+          if (option && container.contains(option)) {
+            event.preventDefault();
+            const row = option.closest('[data-library-id]');
+            if (row && option.getAttribute('aria-disabled') !== 'true') {
+              setLibraryVisibility(provider, row.dataset.libraryId, option.dataset.libraryVisibility);
+            }
+          }
+        });
+      });
+
+      libraryCatalogReady = true;
+
+      // --- Subscriber libraries (detail panel) ------------------------------
+      function createDonorLibrariesState(donorId = null) {
+        return {
+          donorId,
+          data: null,
+          loading: false,
+          error: '',
+          dirty: false,
+          saving: false,
+          message: null,
+          seq: 0,
+        };
+      }
+
+      function normalizeDonorLibraryOptions(options) {
+        return (Array.isArray(options) ? options : [])
+          .filter((option) => option && option.id != null && String(option.id) !== '')
+          .map((option) => ({
+            id: String(option.id),
+            title: option.title ? String(option.title) : 'Untitled library',
+            type: option.type ? String(option.type) : '',
+            selected: Boolean(option.selected),
+            grantedByAdmin: Boolean(option.grantedByAdmin),
+            hidden: Boolean(option.hidden),
+          }));
+      }
+
+      function renderDonorLibraries(donor) {
+        const container = document.getElementById('donor-detail-libraries');
+        if (!container) return;
+        const donorId = donor && donor.id != null ? String(donor.id) : null;
+        if (!donorId) {
+          donorLibrariesState = createDonorLibrariesState(null);
+          container.replaceChildren();
+          return;
+        }
+        if (donorLibrariesState.donorId === donorId) {
+          // Background refreshes re-render the panel; keep unsaved ticks.
+          return;
+        }
+        donorLibrariesState = createDonorLibrariesState(donorId);
+        loadDonorLibraries(donorId);
+      }
+
+      function forgetDonorLibraries() {
+        donorLibrariesState = createDonorLibrariesState(null);
+      }
+
+      async function loadDonorLibraries(donorId) {
+        const current = donorLibrariesState;
+        current.seq += 1;
+        const seq = current.seq;
+        current.loading = true;
+        current.error = '';
+        paintDonorLibraries();
+        try {
+          const data = await api(`/api/admin/subscribers/${encodeURIComponent(donorId)}/libraries`);
+          if (donorLibrariesState !== current || current.seq !== seq) return;
+          current.data = {
+            provider: data && data.provider ? String(data.provider) : '',
+            canChangeLater: Boolean(data && data.canChangeLater),
+            chosen: Boolean(data && data.chosen),
+            options: normalizeDonorLibraryOptions(data && data.options),
+          };
+        } catch (err) {
+          if (donorLibrariesState !== current || current.seq !== seq) return;
+          current.error = (err && err.message) || 'Could not load libraries.';
+        } finally {
+          if (donorLibrariesState === current && current.seq === seq) {
+            current.loading = false;
+            paintDonorLibraries();
+          }
+        }
+      }
+
+      function donorLibraryTagText(option, checked) {
+        if (!option.hidden) return '';
+        return checked ? 'Hidden — granted to this member' : 'Hidden';
+      }
+
+      function createDonorLibraryNote(icon, text, tone) {
+        const note = document.createElement('p');
+        note.className = 'donor-libraries-note';
+        if (tone) note.dataset.tone = tone;
+        note.append(createLucideIcon(icon), document.createTextNode(text));
+        return note;
+      }
+
+      function paintDonorLibraries() {
+        const container = document.getElementById('donor-detail-libraries');
+        if (!container) return;
+        const current = donorLibrariesState;
+        const focusedSave = document.activeElement
+          && container.contains(document.activeElement)
+          && document.activeElement.hasAttribute('data-donor-libraries-save');
+
+        container.setAttribute('aria-busy', current.loading || current.saving ? 'true' : 'false');
+
+        if (!current.data) {
+          if (current.loading || !current.error) {
+            const loading = document.createElement('p');
+            loading.className = 'donor-libraries-loading';
+            loading.textContent = 'Loading libraries…';
+            container.replaceChildren(loading);
+            return;
+          }
+          const error = document.createElement('p');
+          error.className = 'donor-libraries-status';
+          error.dataset.tone = 'error';
+          error.setAttribute('role', 'alert');
+          error.textContent = current.error;
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'secondary donor-libraries-retry';
+          retry.textContent = 'Try again';
+          retry.addEventListener('click', () => {
+            if (current.donorId) loadDonorLibraries(current.donorId);
+          });
+          container.replaceChildren(error, retry);
+          return;
+        }
+
+        const { data } = current;
+        const parts = [];
+        if (!data.chosen) {
+          parts.push(createDonorLibraryNote('info', 'Member hasn\'t chosen yet — using the available defaults.'));
+        }
+        if (!data.canChangeLater) {
+          parts.push(
+            createDonorLibraryNote(
+              'lock',
+              'Plex libraries are fixed once an invite exists; changes apply to their next invite.'
+            )
+          );
+        }
+
+        if (!data.options.length) {
+          parts.push(
+            createDonorLibraryNote(
+              'library',
+              'No libraries yet. Connect and test the media server in Integrations to load them.'
+            )
+          );
+          container.replaceChildren(...parts);
+          refreshLucideIcons();
+          return;
+        }
+
+        const list = document.createElement('ul');
+        list.className = 'donor-libraries-list';
+        data.options.forEach((option) => {
+          const item = document.createElement('li');
+          const label = document.createElement('label');
+          label.className = 'donor-library-option';
+          label.dataset.hidden = option.hidden ? 'true' : 'false';
+
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.value = option.id;
+          checkbox.checked = option.selected;
+          checkbox.disabled = current.saving;
+          checkbox.dataset.donorLibrary = 'true';
+
+          const icon = document.createElement('span');
+          icon.className = 'donor-library-icon';
+          icon.appendChild(createLucideIcon(libraryTypeIcon(option.type)));
+
+          const title = document.createElement('span');
+          title.className = 'donor-library-title';
+          title.textContent = option.title;
+
+          const tag = document.createElement('span');
+          tag.className = 'donor-library-tag';
+          const syncTag = () => {
+            const text = donorLibraryTagText(option, checkbox.checked);
+            tag.textContent = text;
+            tag.hidden = !text;
+            tag.dataset.granted = option.hidden && checkbox.checked ? 'true' : 'false';
+          };
+          syncTag();
+
+          checkbox.addEventListener('change', () => {
+            syncTag();
+            current.dirty = true;
+            current.message = null;
+            const status = container.querySelector('[data-donor-libraries-status]');
+            if (status) {
+              status.textContent = '';
+              delete status.dataset.tone;
+            }
+          });
+
+          label.append(checkbox, icon, title, tag);
+          item.appendChild(label);
+          list.appendChild(item);
+        });
+        parts.push(list);
+
+        const actions = document.createElement('div');
+        actions.className = 'donor-libraries-actions';
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.className = 'donor-libraries-save';
+        save.setAttribute('data-donor-libraries-save', '');
+        save.textContent = current.saving ? 'Saving…' : 'Save libraries';
+        save.disabled = current.saving;
+        save.addEventListener('click', () => saveDonorLibraries());
+        const status = document.createElement('p');
+        status.className = 'donor-libraries-status';
+        status.setAttribute('data-donor-libraries-status', '');
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        if (current.message) {
+          status.dataset.tone = current.message.tone;
+          status.textContent = current.message.text;
+        }
+        actions.append(save, status);
+        parts.push(actions);
+
+        container.replaceChildren(...parts);
+        refreshLucideIcons();
+        if (focusedSave) save.focus({ preventScroll: true });
+      }
+
+      async function saveDonorLibraries() {
+        const current = donorLibrariesState;
+        const container = document.getElementById('donor-detail-libraries');
+        if (!container || !current.data || current.saving || !current.donorId) return;
+        const libraryIds = Array.from(
+          container.querySelectorAll('input[data-donor-library]:checked')
+        ).map((input) => input.value);
+        if (!libraryIds.length) {
+          current.message = { tone: 'error', text: 'Choose at least one library.' };
+          paintDonorLibraries();
+          return;
+        }
+        // Keep the ticks the admin made while the request runs.
+        const selected = new Set(libraryIds);
+        current.data.options.forEach((option) => {
+          option.selected = selected.has(option.id);
+        });
+        current.saving = true;
+        current.message = null;
+        paintDonorLibraries();
+        try {
+          const data = await api(
+            `/api/admin/subscribers/${encodeURIComponent(current.donorId)}/libraries`,
+            { method: 'PUT', body: { libraryIds } }
+          );
+          if (donorLibrariesState !== current) return;
+          current.data.chosen = data && data.chosen !== false;
+          if (data && Array.isArray(data.options)) {
+            current.data.options = normalizeDonorLibraryOptions(data.options);
+          }
+          current.dirty = false;
+          current.message = {
+            tone: 'success',
+            text: (data && data.message) || 'Saved.',
+          };
+        } catch (err) {
+          if (donorLibrariesState !== current) return;
+          current.message = {
+            tone: 'error',
+            text: (err && err.message) || 'Could not save libraries.',
+          };
+        } finally {
+          if (donorLibrariesState === current) {
+            current.saving = false;
+            paintDonorLibraries();
+          }
+        }
       }
 
       const serverNameTextCache = new WeakMap();
@@ -1924,54 +2562,6 @@
             }
           }
           node = walker.nextNode();
-        }
-      }
-
-      function renderSiloLibraryPicker() {
-        const form = document.getElementById('integration-silo');
-        if (!form) {
-          return;
-        }
-        const input = form.querySelector('[data-silo-library-input]');
-        const options = form.querySelector('[data-silo-library-options]');
-        const help = form.querySelector('[data-silo-library-help]');
-        if (!input || !options) {
-          return;
-        }
-        const selected = new Set(
-          String(input.value || '')
-            .split(',')
-            .map((id) => id.trim())
-            .filter(Boolean)
-        );
-        const libraries = Array.isArray(state.siloLibraries) ? state.siloLibraries : [];
-        options.replaceChildren();
-        libraries.forEach((library) => {
-          const label = document.createElement('label');
-          label.className = 'checkbox-row';
-          const checkbox = document.createElement('input');
-          checkbox.type = 'checkbox';
-          checkbox.value = library.id;
-          checkbox.checked = selected.has(library.id);
-          checkbox.dataset.transient = 'true';
-          checkbox.addEventListener('change', () => {
-            const next = Array.from(
-              options.querySelectorAll('input[type=checkbox]:checked')
-            ).map((box) => box.value);
-            input.value = next.join(',');
-            markSettingsFormDirty(form);
-          });
-          label.append(checkbox, document.createTextNode(` ${library.title}`));
-          options.appendChild(label);
-        });
-        if (help) {
-          if (libraries.length) {
-            help.textContent = selected.size
-              ? `${selected.size} selected. New members get only these libraries.`
-              : 'None selected: new members inherit Silo\'s default library access.';
-          } else if (selected.size) {
-            help.textContent = `${selected.size} library ID(s) saved. Test the connection to see names.`;
-          }
         }
       }
 
@@ -2565,466 +3155,6 @@
         return payload;
       }
 
-      function parseLibraryIdList(value) {
-        if (value === undefined || value === null) {
-          return [];
-        }
-        if (Array.isArray(value)) {
-          const result = [];
-          value.forEach((entry) => {
-            result.push(...parseLibraryIdList(entry));
-          });
-          return result;
-        }
-        return String(value)
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter((entry) => entry.length > 0);
-      }
-
-      function normalizePlexLibraryValue(value, options = {}) {
-        const { skipAvailabilityCheck = false } = options;
-        const candidates = parseLibraryIdList(value);
-        const seen = new Set();
-        const normalized = [];
-        candidates.forEach((entry) => {
-          const id = String(entry).trim();
-          if (!id || seen.has(id)) {
-            return;
-          }
-          seen.add(id);
-          normalized.push(id);
-        });
-        if (skipAvailabilityCheck) {
-          return normalized;
-        }
-        if (Array.isArray(state.plexLibraries) && state.plexLibraries.length) {
-          const allowed = new Set(
-            state.plexLibraries.map((library) => String(library.id))
-          );
-          return normalized.filter((id) => allowed.has(id));
-        }
-        return normalized;
-      }
-
-      function getPlexLibraryRawSelection() {
-        if (!plexLibraryInput) {
-          return [];
-        }
-        const raw = plexLibraryInput.dataset.rawSelection || plexLibraryInput.value;
-        return normalizePlexLibraryValue(raw, { skipAvailabilityCheck: true });
-      }
-
-      function getPlexLibrarySelection() {
-        if (!plexLibraryInput) {
-          return [];
-        }
-        return normalizePlexLibraryValue(plexLibraryInput.value);
-      }
-
-      function setPlexLibrarySelection(value, options = {}) {
-        if (!plexLibraryInput) {
-          return;
-        }
-        const { skipAvailabilityCheck = false, rawValue } = options;
-        const rawSource = rawValue !== undefined ? rawValue : value;
-        const normalizedRaw = normalizePlexLibraryValue(rawSource, {
-          skipAvailabilityCheck: true,
-        });
-        plexLibraryInput.dataset.rawSelection = normalizedRaw.join(',');
-        const normalized = normalizePlexLibraryValue(value, { skipAvailabilityCheck });
-        plexLibraryInput.value = normalized.join(',');
-      }
-
-      function updatePlexLibraryToggleState() {
-        if (!plexLibraryToggle) {
-          return;
-        }
-        const availableCount = Array.isArray(state.plexLibraries)
-          ? state.plexLibraries.length
-          : 0;
-        if (Array.isArray(state.plexLibraries)) {
-          hasCachedPlexLibraries = availableCount > 0;
-        }
-        const disabled = availableCount === 0 && !hasCachedPlexLibraries;
-        plexLibraryToggle.disabled = disabled;
-        if (disabled) {
-          plexLibraryToggle.setAttribute('aria-expanded', 'false');
-          closePlexLibraryDropdown();
-        }
-      }
-
-      function updatePlexLibraryHelp() {
-        if (!plexLibraryHelp) {
-          return;
-        }
-        if (Array.isArray(state.plexLibraries) && state.plexLibraries.length) {
-          plexLibraryHelp.textContent =
-            'Choose the Plex libraries that new invites should include.';
-        } else {
-          plexLibraryHelp.textContent =
-            'Test the Plex connection to load your server\'s libraries.';
-        }
-      }
-
-      function updatePlexLibraryToggleLabel() {
-        if (!plexLibraryToggleValue) {
-          return;
-        }
-        const selection = getPlexLibrarySelection();
-        const rawSelection = getPlexLibraryRawSelection();
-        const hasLoadedLibraries = Array.isArray(state.plexLibraries)
-          ? state.plexLibraries.length > 0
-          : false;
-        const count = hasLoadedLibraries ? selection.length : rawSelection.length;
-
-        if (count === 1) {
-          plexLibraryToggleValue.textContent = '1 library selected';
-        } else if (count > 1) {
-          plexLibraryToggleValue.textContent = `${count} libraries selected`;
-        } else {
-          plexLibraryToggleValue.textContent = 'Select libraries';
-        }
-
-        if (plexLibraryCount) {
-          plexLibraryCount.textContent = `${count} selected`;
-          plexLibraryCount.hidden = count === 0;
-        }
-        if (plexLibrarySelectAllButton) {
-          const availableCount = Array.isArray(state.plexLibraries)
-            ? state.plexLibraries.length
-            : 0;
-          const allSelected = availableCount > 0 && count === availableCount;
-          plexLibrarySelectAllButton.textContent = allSelected
-            ? 'Clear all'
-            : 'Select all';
-          plexLibrarySelectAllButton.setAttribute(
-            'aria-pressed',
-            allSelected ? 'true' : 'false'
-          );
-        }
-      }
-
-      function updatePlexLibraryOptions() {
-        if (!plexLibraryOptions) {
-          return;
-        }
-        plexLibraryOptions.innerHTML = '';
-        const libraries = Array.isArray(state.plexLibraries)
-          ? state.plexLibraries
-          : [];
-        const hasLibraries = libraries.length > 0;
-        if (plexLibraryEmpty) {
-          plexLibraryEmpty.hidden = Array.isArray(state.plexLibraries)
-            ? hasLibraries
-            : true;
-        }
-        if (!hasLibraries) {
-          return;
-        }
-
-        const selected = new Set(getPlexLibrarySelection());
-        libraries.forEach((library) => {
-          if (!library) {
-            return;
-          }
-          const id = library.id != null ? String(library.id) : '';
-          if (!id) {
-            return;
-          }
-          const label = document.createElement('label');
-          label.className = 'library-option';
-          label.dataset.selected = selected.has(id) ? 'true' : 'false';
-          const checkbox = document.createElement('input');
-          checkbox.type = 'checkbox';
-          checkbox.value = id;
-          checkbox.checked = selected.has(id);
-          checkbox.addEventListener('change', () => {
-            const rawSelection = new Set(getPlexLibraryRawSelection());
-            if (checkbox.checked) {
-              rawSelection.add(id);
-            } else {
-              rawSelection.delete(id);
-            }
-            const nextSelection = Array.from(rawSelection);
-            setPlexLibrarySelection(nextSelection, { rawValue: nextSelection });
-            label.dataset.selected = checkbox.checked ? 'true' : 'false';
-            const form = plexLibraryPicker
-              ? plexLibraryPicker.closest('form')
-              : null;
-            if (form) {
-              markSettingsFormDirty(form);
-            }
-            updatePlexLibrarySummary();
-            updatePlexLibraryToggleLabel();
-          });
-          const icon = document.createElement('span');
-          icon.className = 'library-option-icon';
-          icon.setAttribute('aria-hidden', 'true');
-          icon.innerHTML =
-            '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="14" rx="2.5"></rect><path d="M7 9h10M7 13h7"></path><circle cx="17" cy="15.5" r="1"></circle></svg>';
-          const copy = document.createElement('span');
-          copy.className = 'library-option-copy';
-          const name = document.createElement('span');
-          name.className = 'library-option-name';
-          name.textContent = library.title || 'Unnamed library';
-          const detail = document.createElement('span');
-          detail.className = 'library-option-detail';
-          detail.textContent = 'Include with new invites';
-          copy.appendChild(name);
-          copy.appendChild(detail);
-          label.appendChild(checkbox);
-          label.appendChild(icon);
-          label.appendChild(copy);
-          plexLibraryOptions.appendChild(label);
-        });
-      }
-
-      function updatePlexLibrarySummary() {
-        if (!plexLibrarySummary) {
-          return;
-        }
-        const rawSelection = getPlexLibraryRawSelection();
-        const validatedSelection = getPlexLibrarySelection();
-        const librariesLoaded = Array.isArray(state.plexLibraries);
-        const hasLibraries = librariesLoaded
-          ? state.plexLibraries.length > 0
-          : false;
-        const missing = rawSelection.filter(
-          (id) => !validatedSelection.includes(id)
-        );
-
-        if (librariesLoaded && missing.length) {
-          plexLibrarySummary.textContent =
-            'Some previously selected libraries are no longer available. Test the Plex connection again to refresh the list.';
-          plexLibrarySummary.dataset.tone = 'warning';
-          plexLibrarySummary.hidden = false;
-          return;
-        }
-
-        if (!librariesLoaded && rawSelection.length) {
-          plexLibrarySummary.textContent =
-            'Your saved library selection will appear after testing the Plex connection.';
-          plexLibrarySummary.dataset.tone = 'neutral';
-          plexLibrarySummary.hidden = false;
-          return;
-        }
-
-        if (librariesLoaded && hasLibraries && validatedSelection.length === 0) {
-          plexLibrarySummary.textContent = 'No libraries selected yet.';
-          plexLibrarySummary.dataset.tone = 'neutral';
-          plexLibrarySummary.hidden = false;
-          return;
-        }
-
-        if (librariesLoaded && validatedSelection.length > 0) {
-          const names = validatedSelection
-            .map((id) => {
-              const match = state.plexLibraries.find(
-                (library) => String(library.id) === id
-              );
-              return match && match.title ? match.title : null;
-            })
-            .filter(Boolean);
-
-          if (names.length) {
-            plexLibrarySummary.replaceChildren();
-            plexLibrarySummary.dataset.tone = 'selected';
-            const label = document.createElement('span');
-            label.className = 'library-selection-label';
-            label.textContent = 'Sharing';
-            const chips = document.createElement('span');
-            chips.className = 'library-selection-chips';
-            names.forEach((name) => {
-              const chip = document.createElement('span');
-              chip.className = 'library-selection-chip';
-              chip.textContent = name;
-              chips.appendChild(chip);
-            });
-            plexLibrarySummary.appendChild(label);
-            plexLibrarySummary.appendChild(chips);
-            plexLibrarySummary.hidden = false;
-            return;
-          }
-        }
-
-        plexLibrarySummary.textContent = '';
-        delete plexLibrarySummary.dataset.tone;
-        plexLibrarySummary.hidden = true;
-      }
-
-      function renderPlexLibrarySelector(options = {}) {
-        if (!plexLibraryInput) {
-          return;
-        }
-        const { preserveSelection = false, preferredSelection = null } = options;
-        const savedValue =
-          state.settings &&
-          state.settings.plex &&
-          state.settings.plex.librarySectionIds;
-
-        if (!preserveSelection || !plexLibraryInput.value) {
-          const initialValue =
-            preferredSelection !== null && preferredSelection !== undefined
-              ? preferredSelection
-              : savedValue || '';
-          setPlexLibrarySelection(initialValue, { skipAvailabilityCheck: true });
-        } else if (
-          preferredSelection !== null &&
-          preferredSelection !== undefined
-        ) {
-          setPlexLibrarySelection(preferredSelection, {
-            skipAvailabilityCheck: true,
-          });
-        }
-
-        if (Array.isArray(state.plexLibraries)) {
-          const rawSelection = getPlexLibraryRawSelection();
-          setPlexLibrarySelection(rawSelection);
-        }
-
-        updatePlexLibraryToggleState();
-        updatePlexLibraryHelp();
-        if (plexLibraryDropdownOpen || plexLibraryOptionsDirty) {
-          updatePlexLibraryOptions();
-          plexLibraryOptionsDirty = false;
-        }
-        updatePlexLibrarySummary();
-        updatePlexLibraryToggleLabel();
-      }
-
-      let plexLibraryDropdownOpen = false;
-      let plexLibraryOptionsDirty = false;
-      let hasCachedPlexLibraries = false;
-
-      function closePlexLibraryDropdown(options = {}) {
-        if (!plexLibraryDropdown) {
-          return;
-        }
-        plexLibraryDropdown.hidden = true;
-        plexLibraryDropdownOpen = false;
-        document.removeEventListener('click', handlePlexLibraryDocumentClick, true);
-        document.removeEventListener('keydown', handlePlexLibraryKeydown);
-        if (options.focusToggle && plexLibraryToggle) {
-          plexLibraryToggle.focus();
-        }
-        if (plexLibraryToggle) {
-          plexLibraryToggle.setAttribute('aria-expanded', 'false');
-        }
-      }
-
-      function openPlexLibraryDropdown() {
-        if (!plexLibraryDropdown || !plexLibraryToggle) {
-          return;
-        }
-        if (plexLibraryToggle.disabled) {
-          return;
-        }
-        updatePlexLibraryOptions();
-        plexLibraryOptionsDirty = false;
-        plexLibraryDropdown.hidden = false;
-        plexLibraryDropdownOpen = true;
-        plexLibraryToggle.setAttribute('aria-expanded', 'true');
-        document.addEventListener('click', handlePlexLibraryDocumentClick, true);
-        document.addEventListener('keydown', handlePlexLibraryKeydown);
-        const firstCheckbox = plexLibraryOptions
-          ? plexLibraryOptions.querySelector('input[type="checkbox"]')
-          : null;
-        if (firstCheckbox) {
-          firstCheckbox.focus();
-        }
-      }
-
-      function handlePlexLibraryDocumentClick(event) {
-        if (!plexLibraryDropdownOpen || !plexLibraryPicker) {
-          return;
-        }
-        if (plexLibraryPicker.contains(event.target)) {
-          return;
-        }
-        closePlexLibraryDropdown();
-      }
-
-      function handlePlexLibraryKeydown(event) {
-        if (window.PlexDonateA11y) {
-          window.PlexDonateA11y.handleDialogKeydown(
-            event,
-            plexLibraryDropdown,
-            () => closePlexLibraryDropdown({ focusToggle: true })
-          );
-          return;
-        }
-        if (event.key === 'Escape') {
-          closePlexLibraryDropdown({ focusToggle: true });
-        }
-      }
-
-      if (plexLibraryToggle) {
-        plexLibraryToggle.addEventListener('click', (event) => {
-          event.preventDefault();
-          if (plexLibraryToggle.disabled) {
-            return;
-          }
-          if (plexLibraryDropdownOpen) {
-            closePlexLibraryDropdown({ focusToggle: true });
-          } else {
-            openPlexLibraryDropdown();
-          }
-        });
-      }
-
-      if (plexLibraryApplyButton) {
-        plexLibraryApplyButton.addEventListener('click', (event) => {
-          event.preventDefault();
-          closePlexLibraryDropdown({ focusToggle: true });
-        });
-      }
-
-      if (plexLibraryClearButton) {
-        plexLibraryClearButton.addEventListener('click', (event) => {
-          event.preventDefault();
-          setPlexLibrarySelection([], { rawValue: [] });
-          const form = plexLibraryPicker
-            ? plexLibraryPicker.closest('form')
-            : null;
-          if (form) {
-            markSettingsFormDirty(form);
-          }
-          updatePlexLibraryOptions();
-          updatePlexLibrarySummary();
-          updatePlexLibraryToggleLabel();
-        });
-      }
-
-      if (plexLibrarySelectAllButton) {
-        plexLibrarySelectAllButton.addEventListener('click', (event) => {
-          event.preventDefault();
-          const libraries = Array.isArray(state.plexLibraries)
-            ? state.plexLibraries
-            : [];
-          const currentSelection = getPlexLibrarySelection();
-          const allSelected =
-            libraries.length > 0 && currentSelection.length === libraries.length;
-          const nextSelection = allSelected
-            ? []
-            : libraries.map((library) => String(library.id));
-          setPlexLibrarySelection(nextSelection, {
-            rawValue: nextSelection,
-          });
-          const form = plexLibraryPicker
-            ? plexLibraryPicker.closest('form')
-            : null;
-          if (form) {
-            markSettingsFormDirty(form);
-          }
-          updatePlexLibraryOptions();
-          updatePlexLibrarySummary();
-          updatePlexLibraryToggleLabel();
-        });
-      }
-
-      closePlexLibraryDropdown();
-
       const ANNOUNCEMENT_TONE_LABELS = {
         info: 'Information',
         success: 'Success',
@@ -3178,9 +3308,7 @@
             });
           });
         }
-        renderPlexLibrarySelector({ preserveSelection: false });
         renderMediaServerForms();
-        renderSiloLibraryPicker();
         applyServerNameToStaticText();
         renderPaypalPlan();
         renderAnnouncementPreview();
@@ -3653,30 +3781,12 @@
         }
       }
 
-      function getPlexCredentialSignature(settings) {
-        if (!settings || !settings.plex) {
-          return null;
-        }
-        const { baseUrl, token, tokenFingerprint } = settings.plex;
-        const normalize = (value) => (value == null ? '' : String(value));
-        // The server masks the token; its fingerprint changes when it does.
-        return [normalize(baseUrl), normalize(tokenFingerprint || token)].join('::');
-      }
-
       function applySettingsPayload(nextSettings) {
         const previousSettings = state.settings;
-        const previousSignature = getPlexCredentialSignature(state.settings);
-        const nextSignature = getPlexCredentialSignature(nextSettings);
-        const credentialsChanged = previousSignature !== nextSignature;
         state.settings = nextSettings;
         if (!previousSettings && !anySettingsFormDirty()) {
           clearSettingsFormDirtyFlags();
         }
-        if (credentialsChanged) {
-          state.plexLibraries = null;
-          hasCachedPlexLibraries = false;
-        }
-        plexLibraryOptionsDirty = true;
         // Clear only neutral, in-progress messages. Success messages clear on
         // their own timer and errors stay until the admin acts, so a background
         // refresh never erases feedback the admin has not read yet.
@@ -4370,6 +4480,7 @@
         }
         donorDetailModal.hidden = true;
         syncDonorDetailMode();
+        forgetDonorLibraries();
         if (donorDetail) {
           donorDetail.hidden = true;
         }
@@ -4547,6 +4658,8 @@
         } else if (donorDetailErrorSection) {
           donorDetailErrorSection.hidden = true;
         }
+
+        renderDonorLibraries(donor);
 
         // Actions (moved to top in HTML)
         renderDonorActions(donor);
@@ -6344,6 +6457,8 @@
         try {
           await api('/api/admin/logout', { method: 'POST' });
         } finally {
+          resetLibraryCatalogs();
+          forgetDonorLibraries();
           stopDashboardAutoRefresh();
           setSessionToken(null);
           state.authenticated = false;
@@ -6959,40 +7074,8 @@
                 response.message ||
                 'Settings test completed successfully.';
               setFormStatus(form, message, 'success');
-              if (group === 'silo' && Array.isArray(result.libraries)) {
-                state.siloLibraries = result.libraries
-                  .map((library) => ({
-                    id: library && library.id != null ? String(library.id) : '',
-                    title: library && library.title ? String(library.title) : '',
-                  }))
-                  .filter((library) => library.id);
-                renderSiloLibraryPicker();
-              }
-              if (group === 'plex') {
-                if (Array.isArray(result.libraries)) {
-                  state.plexLibraries = result.libraries
-                    .map((library) => ({
-                      id:
-                        library && library.id != null
-                          ? String(library.id)
-                          : '',
-                      title:
-                        library && library.title
-                          ? String(library.title)
-                          : '',
-                    }))
-                    .filter((library) => library.id);
-                  hasCachedPlexLibraries = state.plexLibraries.length > 0;
-                  plexLibraryOptionsDirty = true;
-                }
-                const preferredSelection =
-                  result.details && result.details.librarySectionIds
-                    ? result.details.librarySectionIds
-                    : null;
-                renderPlexLibrarySelector({
-                  preserveSelection: true,
-                  preferredSelection,
-                });
+              if (group === 'plex' || group === 'silo') {
+                loadLibraryCatalog(group, { force: true });
               }
               renderServiceSummary();
               renderSetupChecklist();
