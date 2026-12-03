@@ -672,6 +672,7 @@ function buildDashboardResponse({
         : null,
     announcement: sanitizeAnnouncement(announcementSettings),
     mediaServer: plexService.getProviderInfo(),
+    libraries: donor && donor.id ? memberInvites.getLibrarySummarySync(donor) : null,
     integrations: {
       overseerr: {
         url: overseerrUrl,

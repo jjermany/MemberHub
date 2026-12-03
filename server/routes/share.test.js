@@ -1800,3 +1800,39 @@ test('prospect link cannot claim a passwordless account by typed email alone', {
     await server.close();
   }
 });
+
+test('share setup lists and saves library picks with the share session token', { concurrency: false }, async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', type: 'movie', visibility: 'available' },
+      { id: '2', title: 'TV Shows', type: 'show', visibility: 'available' },
+    ]),
+  });
+  const server = await startServer(createApp());
+  t.after(() => server.close());
+
+  const donor = createDonor({ email: 'share-libs@example.com', name: 'S', status: 'pending' });
+  const shareLink = createOrUpdateShareLink({ donorId: donor.id, token: 'libs-token', sessionToken: 'libs-session' });
+  const auth = { Authorization: `Bearer ${shareLink.sessionToken}` };
+
+  const view = await requestJson(server, 'GET', `/share/${shareLink.token}`);
+  assert.deepEqual(view.body.libraries, { needsChoice: true, canChangeLater: false });
+
+  const anonymous = await requestJson(server, 'GET', `/share/${shareLink.token}/libraries`);
+  assert.equal(anonymous.status, 401);
+
+  const listed = await requestJson(server, 'GET', `/share/${shareLink.token}/libraries`, { headers: auth });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.options.map((o) => o.title), ['Movies', 'TV Shows']);
+
+  const saved = await requestJson(server, 'PUT', `/share/${shareLink.token}/libraries`, {
+    headers: auth,
+    body: { libraryIds: ['1'] },
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.plex, ['1']);
+
+  const after = await requestJson(server, 'GET', `/share/${shareLink.token}`);
+  assert.equal(after.body.libraries.needsChoice, false);
+});

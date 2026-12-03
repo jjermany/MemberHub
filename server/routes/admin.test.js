@@ -2464,3 +2464,130 @@ test('settings responses never include stored secrets, and the mask keeps them',
   assert.equal(stored.apiKey, 'sa_super_secret');
   assert.equal(stored.baseUrl, 'https://silo2.example.com');
 });
+
+const siloLibraryService = require('../services/silo');
+
+function stubModule(t, target, key, value) {
+  const original = target[key];
+  target[key] = value;
+  t.after(() => {
+    target[key] = original;
+  });
+}
+
+function seedSiloCatalog() {
+  settingsStore.updateGroup('silo', {
+    libraryCatalog: JSON.stringify([
+      { id: 'a', title: 'Movies', type: 'movies', visibility: 'available' },
+      { id: 'b', title: 'Shows', type: 'tvshows', visibility: 'available' },
+      { id: 'x', title: 'Late Night', type: 'movies', visibility: 'hidden' },
+    ]),
+  });
+}
+
+function putJson(agent, path, csrfToken, body) {
+  return agent.request(path, { method: 'PUT', headers: { 'x-csrf-token': csrfToken }, body });
+}
+
+test('admin library catalog refreshes from the server and reports member counts', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  seedSiloCatalog();
+  stubModule(t, siloLibraryService, 'listLibraries', async () => [
+    { id: 'a', title: 'Movies', type: 'movies' },
+    { id: 'b', title: 'Shows', type: 'tvshows' },
+    { id: 'n', title: 'New Stuff', type: 'movies' },
+  ]);
+  const donor = createDonor({ email: 'count@example.com', name: 'C', status: 'active' });
+  setDonorLibrarySelection(donor.id, { silo: ['a'], chosenAt: { silo: new Date().toISOString() } });
+
+  const response = await agent.get('/api/admin/media-server/libraries?provider=silo');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.provider, 'silo');
+  assert.deepEqual(
+    body.catalog.map((lib) => [lib.id, lib.visibility, lib.members]),
+    [['a', 'available', 1], ['b', 'available', 0], ['n', 'hidden', 0]]
+  );
+
+  const saved = await putJson(agent, '/api/admin/media-server/libraries', csrfToken, {
+    provider: 'silo',
+    visibility: { a: 'hidden', n: 'available' },
+  });
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.deepEqual(savedBody.catalog.map((lib) => lib.visibility), ['hidden', 'available', 'available']);
+  assert.deepEqual(savedBody.stillHeldBy, { a: 1 });
+});
+
+test('admin library catalog falls back to the saved list when the server is unreachable', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  await loginAgent(agent);
+  seedSiloCatalog();
+  stubModule(t, siloLibraryService, 'listLibraries', async () => {
+    throw new Error('connect ECONNREFUSED');
+  });
+  const response = await agent.get('/api/admin/media-server/libraries?provider=silo');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.catalog.length, 3);
+  assert.match(body.warning, /ECONNREFUSED/);
+  const bad = await agent.get('/api/admin/media-server/libraries?provider=emby');
+  assert.equal(bad.status, 400);
+});
+
+test('admin edits a member’s Silo libraries, including hidden grants', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  seedSiloCatalog();
+  const donor = createDonor({ email: 'edit@example.com', name: 'E', status: 'active' });
+
+  const view = await agent.get(`/api/admin/subscribers/${donor.id}/libraries`);
+  assert.equal(view.status, 200);
+  const viewBody = await view.json();
+  assert.equal(viewBody.chosen, false);
+  assert.deepEqual(viewBody.options.map((o) => [o.id, o.selected, o.hidden]), [
+    ['a', true, false],
+    ['b', true, false],
+    ['x', false, true],
+  ]);
+
+  let outcome = { success: false, notFound: true, reason: 'none' };
+  const pushed = [];
+  stubModule(t, siloLibraryService, 'setUserLibraries', async (identity, ids) => {
+    pushed.push(ids);
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
+  });
+
+  const path = `/api/admin/subscribers/${donor.id}/libraries`;
+  const notYet = await putJson(agent, path, csrfToken, { libraryIds: ['a', 'x'] });
+  assert.equal(notYet.status, 200);
+  const notYetBody = await notYet.json();
+  assert.equal(notYetBody.applied, false);
+  assert.match(notYetBody.message, /Applies when their invite is created/);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.grants.silo, ['x']);
+
+  outcome = { success: true };
+  const applied = await (await putJson(agent, path, csrfToken, { libraryIds: ['b'] })).json();
+  assert.equal(applied.applied, true);
+  assert.deepEqual(pushed[pushed.length - 1], ['b']);
+
+  outcome = { success: false, notManaged: true, reason: 'admin' };
+  const admin = await putJson(agent, path, csrfToken, { libraryIds: ['a'] });
+  assert.equal(admin.status, 409);
+  assert.match((await admin.json()).error, /administrator/);
+
+  outcome = new Error('Silo timed out');
+  const down = await putJson(agent, path, csrfToken, { libraryIds: ['a', 'b'] });
+  assert.equal(down.status, 502);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.silo, ['a', 'b'], 'picks are still saved');
+
+  const empty = await putJson(agent, path, csrfToken, { libraryIds: [] });
+  assert.equal(empty.status, 400);
+});

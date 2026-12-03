@@ -123,6 +123,19 @@ async function getLibrarySummary(donor) {
 }
 
 /**
+ * getLibrarySummary from the saved catalog only, for synchronous response
+ * builders. The invite gate builds a missing catalog itself, so a member who
+ * is being held back always has one to choose from by the time this runs.
+ */
+function getLibrarySummarySync(donor) {
+  const providerId = mediaServer.getProviderId();
+  const needsChoice =
+    memberLibraries.needsLibraryChoice(donor, providerId) &&
+    memberLibraries.getCatalog(providerId).some((lib) => lib.visibility === memberLibraries.AVAILABLE);
+  return { needsChoice, canChangeLater: mediaServer.canChangeLibrariesLater(providerId) };
+}
+
+/**
  * Saves a member's picks and acts on them. Returns { status, body } for the
  * route to send: 400 invalid picks, 409 Plex libraries already fixed or a
  * Silo administrator account, 502 Silo unreachable (picks still saved).
@@ -189,6 +202,7 @@ module.exports = {
   inviteMemberIfReady,
   getLibraryView,
   getLibrarySummary,
+  getLibrarySummarySync,
   updateMemberLibraries,
   hasServerAccessOrInvite,
   serverIdentity,

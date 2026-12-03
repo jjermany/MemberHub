@@ -296,3 +296,13 @@ test('invite library fields carry the resolved ids for both providers, or nothin
   saveCatalog('plex', [{ id: '1', title: 'Movies', visibility: 'hidden' }]);
   assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(null), 'plex'), {});
 });
+
+test('a failed catalog build is not retried for a minute', async (t) => {
+  resetDatabase();
+  memberLibraries._resetCatalogFailures();
+  const calls = serveLibraries(t, silo, new Error('offline'));
+  assert.deepEqual(await memberLibraries.ensureCatalog('silo'), []);
+  assert.deepEqual(await memberLibraries.ensureCatalog('silo'), []);
+  assert.equal(calls(), 1);
+  memberLibraries._resetCatalogFailures();
+});

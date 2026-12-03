@@ -1383,6 +1383,8 @@ test('member library options hide ids the member may not pick and validate saves
 
   await withTestServer(async (client) => {
     await signedInMember(client);
+    const session = await (await client.get('/customer/session')).json();
+    assert.deepEqual(session.libraries, { needsChoice: true, canChangeLater: false });
     const listed = await client.get('/customer/libraries');
     assert.equal(listed.status, 200);
     const body = await listed.json();

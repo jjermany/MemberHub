@@ -120,13 +120,24 @@ async function refreshCatalog(providerId) {
   return saveCatalog(providerId, catalog);
 }
 
+// When the server cannot be reached, member pages would otherwise wait on it
+// for every request; a failed build is retried after a minute.
+const FAILURE_RETRY_MS = 60 * 1000;
+const lastFailureAt = {};
+
 /** The saved catalog, built from the server if there is none yet. Never throws. */
 async function ensureCatalog(providerId) {
   const saved = getCatalog(providerId);
   if (saved.length) return saved;
+  if (lastFailureAt[providerId] && Date.now() - lastFailureAt[providerId] < FAILURE_RETRY_MS) {
+    return [];
+  }
   try {
-    return await refreshCatalog(providerId);
+    const catalog = await refreshCatalog(providerId);
+    delete lastFailureAt[providerId];
+    return catalog;
   } catch (err) {
+    lastFailureAt[providerId] = Date.now();
     logger.warn('Could not load media server libraries; invites use the server default', {
       provider: providerId,
       error: err && err.message,
@@ -311,4 +322,7 @@ module.exports = {
   getMemberLibraryOptions,
   saveMemberPicks,
   mapPicks,
+  _resetCatalogFailures: () => {
+    Object.keys(lastFailureAt).forEach((key) => delete lastFailureAt[key]);
+  },
 };
