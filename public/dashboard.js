@@ -1065,7 +1065,24 @@ const state = {
             link.append(make('strong', '', app.store), make('span', 'silo-welcome-devices', app.devices));
             apps.append(link);
           });
-          card.append(apps, make('p', 'muted small', welcome.tv));
+          card.append(apps, make('p', 'muted small silo-welcome-tv-label', 'On your TV:'));
+          const tvList = make('ul', 'silo-welcome-tv muted small');
+          (Array.isArray(welcome.tv) ? welcome.tv : []).forEach((tv) => {
+            const item = make('li');
+            item.append(make('strong', '', `${tv.device}: `), `search “${tv.search}” in the `);
+            if (/^https:\/\//.test(String(tv.url || ''))) {
+              const link = make('a', '', tv.store);
+              link.href = tv.url;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              item.append(link);
+            } else {
+              item.append(tv.store);
+            }
+            item.append('.');
+            tvList.append(item);
+          });
+          card.append(tvList);
           card.append(make('h3', 'silo-welcome-heading', 'Sign in'), make('p', 'muted small', welcome.signIn));
           card.classList.remove('hidden');
         });

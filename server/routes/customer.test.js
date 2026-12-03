@@ -994,7 +994,7 @@ test('dashboard continues the six-step supporter onboarding journey', () => {
     /id="dashboard-tabpanel-settings"[\s\S]*id="libraries-card"[\s\S]*id="password-panel"/
   );
   assert.match(html, /id="libraries-card-status" class="status-text" role="status"/);
-  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-welcome-20261203/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-tv-20261203/);
   const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.js'), 'utf8');
   // Picks save through the customer API; a trial refused for missing picks
   // sends the member to the library step instead of showing an error.

@@ -190,7 +190,8 @@ along, use **Move members to Silo** (or **Move members to Plex**) under
 **What members see on Silo.** While Silo is active, invite emails become a
 "Welcome to Silo" email and the member portal shows a matching card: Silo's
 built-in requests and Watch Party, App Store and Google Play buttons for the
-official Silo Media Player app, how to find it on Apple TV and Android TV,
+official Silo Media Player app, how to find it on Apple TV, Android TV,
+Roku and Fire TV,
 and the server address to sign in with. The Overseerr card is hidden, since
 requests happen in the Silo app. The text and app links live in
 `server/utils/silo-welcome.js`.
