@@ -1,0 +1,27 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+
+const { buildSiloWelcome, SILO_APPS } = require('./silo-welcome');
+
+test('the Silo welcome names both features and links the official mobile apps', () => {
+  const welcome = buildSiloWelcome({ serverUrl: 'https://silo.example.com' });
+  assert.equal(welcome.title, 'Welcome to Silo');
+  assert.match(welcome.intro, /requests and Watch Party built right in/);
+  assert.deepEqual(welcome.features.map((f) => f.title), ['Request what’s missing', 'Watch Party']);
+  assert.deepEqual(
+    welcome.apps.map((app) => app.url),
+    [
+      'https://apps.apple.com/us/app/silo-media-player/id6784878771',
+      'https://play.google.com/store/apps/details?id=org.siloserver.silo',
+    ]
+  );
+  assert.equal(SILO_APPS.length, 2);
+  assert.match(welcome.tv, /Apple TV.*Silo Media Player.*Android TV or Google TV.*Silo/);
+  assert.match(welcome.signIn, /https:\/\/silo\.example\.com/);
+});
+
+test('without a server address the sign-in step does not invent one', () => {
+  const welcome = buildSiloWelcome({ serverUrl: '' });
+  assert.match(welcome.signIn, /server address/);
+  assert.doesNotMatch(welcome.signIn, /https?:/);
+});

@@ -509,3 +509,47 @@ test('sendUpsStatusEmail renders shutdown imminent copy', async (t) => {
   assert.match(message.text, /Estimated runtime remaining: 3 minutes/);
   assert.match(message.text, /go offline shortly/i);
 });
+
+test('sendInviteEmail sends the Silo welcome with app links when Silo is active', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async (payload) => {
+      messages.push(payload);
+    },
+  });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+  });
+  const originalGetAppSettings = settingsState.getAppSettings;
+  settingsState.getAppSettings = () => ({ publicBaseUrl: 'https://hub.example.com' });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo', appUrl: 'https://silo.example.com/' });
+  t.after(() => {
+    settingsState.getAppSettings = originalGetAppSettings;
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  await emailService.sendInviteEmail(
+    {
+      to: 'user@example.com',
+      inviteUrl: 'https://silo.example.com/claim#abc',
+      name: 'Demo User',
+      subscriptionId: 'sub_123',
+    },
+    SMTP_SETTINGS
+  );
+
+  const message = messages[0];
+  assert.equal(message.subject, 'Welcome to Silo');
+  for (const body of [message.html, message.text]) {
+    assert.match(body, /requests and Watch Party built right in/);
+    assert.match(body, /https:\/\/silo\.example\.com\/claim#abc/);
+    assert.match(body, /apps\.apple\.com\/us\/app\/silo-media-player\/id6784878771/);
+    assert.match(body, /play\.google\.com\/store\/apps\/details\?id=org\.siloserver\.silo/);
+    assert.match(body, /Android TV or Google TV/);
+    assert.match(body, /enter https:\/\/silo\.example\.com,/);
+    assert.match(body, /hub\.example\.com\/dashboard/);
+  }
+  assert.doesNotMatch(message.text, /Plex/);
+});

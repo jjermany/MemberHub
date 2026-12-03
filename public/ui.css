@@ -1033,3 +1033,49 @@ html.donor-detail-modal-open #theme-toggle { visibility: hidden; }
 .member-library-note { margin-top: var(--space-3); }
 .journey-stage > .member-library-grid { margin: 0; }
 .member-library-actions .cta-button { margin-top: 0; }
+
+/* Welcome to Silo card (member portal) */
+.silo-welcome-features {
+  list-style: none;
+  margin: 16px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.silo-welcome-features li {
+  display: grid;
+  gap: 2px;
+  padding-left: 14px;
+  border-left: 3px solid var(--color-accent);
+}
+
+.silo-welcome .silo-welcome-heading {
+  margin: 22px 0 8px;
+  font-size: 1rem;
+  color: var(--color-text);
+}
+
+.silo-welcome-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.silo-welcome-apps a {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  line-height: 1.25;
+}
+
+.silo-welcome-devices {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.silo-welcome p {
+  overflow-wrap: anywhere;
+}

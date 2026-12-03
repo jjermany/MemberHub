@@ -1,6 +1,7 @@
 const nodemailer = require('nodemailer');
 const settingsState = require('../state/settings');
 const { formatEmailFrom, getBranding } = require('../utils/branding');
+const { buildSiloWelcome } = require('../utils/silo-welcome');
 
 function formatAccessEndDate(value) {
   if (!value) {
@@ -605,12 +606,101 @@ async function sendAnnouncementEmail(
   });
 }
 
+function activeMediaServerInfo() {
+  try {
+    return settingsState.getMediaServerInfo() || {};
+  } catch (err) {
+    return {};
+  }
+}
+
+/** The Silo invite: a welcome, how to create the account, and where to get the apps. */
+function buildSiloInviteEmail({ inviteUrl, name, subscriptionId, serverUrl, dashboardUrl }) {
+  const welcome = buildSiloWelcome({ serverUrl });
+  const palette = getEmailTonePalette('brand');
+  const dashboardTextLine = buildDashboardAccessText(dashboardUrl);
+
+  const text = [
+    `Hi ${name || 'there'},`,
+    '',
+    welcome.intro,
+    '',
+    ...welcome.features.map((feature) => `- ${feature.title}: ${feature.text}`),
+    '',
+    'Get started:',
+    `1. Create your Silo account: ${inviteUrl}`,
+    '2. Get the app:',
+    ...welcome.apps.map((app) => `   ${app.devices}: ${app.url}`),
+    `   ${welcome.tv}`,
+    `3. ${welcome.signIn}`,
+    ...(dashboardTextLine ? ['', dashboardTextLine] : []),
+    '',
+    `Subscription ID: ${subscriptionId}`,
+    '',
+    'If you did not request this invite or need help, reply to this email.',
+    '',
+    '-- {{EMAIL_SIGNOFF}}',
+  ].join('\n');
+
+  const featuresHtml = welcome.features
+    .map(
+      (feature) =>
+        `<p style="margin:0 0 12px;"><strong>${escapeHtml(feature.title)}.</strong> ${escapeHtml(feature.text)}</p>`
+    )
+    .join('');
+  const appButtonsHtml = welcome.apps
+    .map(
+      (app) =>
+        `<a href="${escapeHtml(app.url)}" style="display:inline-block;margin:4px 6px;background:#111827;color:#ffffff;padding:10px 16px;border-radius:999px;text-decoration:none;font-weight:600;">${escapeHtml(
+          app.store
+        )} <span style="font-weight:400;opacity:0.8;">· ${escapeHtml(app.devices)}</span></a>`
+    )
+    .join('');
+  const stepStyle = 'margin:0 0 6px;font-weight:700;color:#0f172a;';
+  const bodyHtml =
+    featuresHtml +
+    `<h3 style="margin:24px 0 12px;font-size:18px;color:#0f172a;">Get started</h3>` +
+    `<p style="${stepStyle}">1. Create your Silo account</p>` +
+    buildEmailActionButtonHtml('Create your Silo account', inviteUrl, palette) +
+    `<p style="${stepStyle}">2. Get the app</p>` +
+    `<p style="margin:0 0 8px;text-align:center;">${appButtonsHtml}</p>` +
+    `<p style="margin:0 0 16px;color:#334155;">${escapeHtml(welcome.tv)}</p>` +
+    `<p style="${stepStyle}">3. Sign in</p>` +
+    `<p style="margin:0 0 20px;color:#334155;">${escapeHtml(welcome.signIn)}</p>` +
+    buildEmailDetailPanelHtml('Subscription details', [`Subscription ID: ${subscriptionId}`], palette) +
+    '<p style="margin:0 0 16px;color:#0f172a;">If you need help, just reply to this email.</p>';
+
+  const html = buildEmailFrameHtml({
+    tone: 'brand',
+    subject: welcome.title,
+    badge: 'Invite Ready',
+    recipientName: name,
+    intro: welcome.intro,
+    bodyHtml,
+    dashboardHtml: buildDashboardAccessHtml(dashboardUrl),
+  });
+
+  return { subject: welcome.title, text, html };
+}
+
 async function sendInviteEmail(
   { to, inviteUrl, name, subscriptionId },
   overrideSettings
 ) {
   const smtp = getSmtpConfig(overrideSettings);
   const mailer = createTransport(smtp);
+  const mediaServerInfo = activeMediaServerInfo();
+  if (mediaServerInfo.id === 'silo') {
+    const message = buildSiloInviteEmail({
+      inviteUrl,
+      name,
+      subscriptionId,
+      serverUrl: mediaServerInfo.appUrl,
+      dashboardUrl: resolveDashboardUrl({ fallbackUrls: [inviteUrl] }),
+    });
+    await mailer.sendMail({ from: smtp.from, to, ...message });
+    return;
+  }
   const subject = 'Your Plex access invite';
 
   const dashboardUrl = resolveDashboardUrl({ fallbackUrls: [inviteUrl] });
