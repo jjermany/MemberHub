@@ -339,3 +339,131 @@ test('identity lookup ignores loose matches from the server', async () => {
     assert.match(result.reason, /No Silo account matches/);
   });
 });
+
+function memberUser(overrides = {}) {
+  return { id: '7', email: 'm@example.com', username: 'm', enabled: true, role: 'user', ...overrides };
+}
+
+test('createInvite sends the libraries it is given instead of the settings default', async () => {
+  let body;
+  await withMockedFetch(async (url, options = {}) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [] });
+    }
+    if (url === `${BASE}/api/v2/admin/invitations`) {
+      body = JSON.parse(options.body);
+      return jsonResponse(201, { invitation: { id: '5' }, claim_url: `${BASE}/invite#x` });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    await silo.createInvite({ email: 'm@example.com', libraryIds: ['lib_a', 'lib_c'] });
+  });
+  assert.deepEqual(body.library_ids, ['lib_a', 'lib_c']);
+});
+
+test('createInvite applies picked libraries to an existing account', async () => {
+  const puts = [];
+  await withMockedFetch(async (url, options = {}) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [memberUser({ enabled: false })] });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'GET') {
+      const enabled = puts.some((put) => put.enabled === true);
+      return jsonResponse(200, memberUser({ enabled }), { etag: `"v${puts.length}"` });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'PUT') {
+      puts.push(JSON.parse(options.body));
+      return jsonResponse(204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    const result = await silo.createInvite({ email: 'm@example.com', libraryIds: ['lib_a'] });
+    assert.equal(result.existingAccount, true);
+  });
+  assert.deepEqual(puts, [{ enabled: true }, { library_ids: ['lib_a'] }]);
+});
+
+test('setUserLibraries sends If-Match and retries once on a stale ETag', async () => {
+  const puts = [];
+  await withMockedFetch(async (url, options = {}) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [memberUser()] });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'GET') {
+      return jsonResponse(200, memberUser(), { etag: `"v${puts.length}"` });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'PUT') {
+      puts.push({ etag: options.headers['If-Match'], body: JSON.parse(options.body) });
+      return jsonResponse(puts.length === 1 ? 412 : 204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    const result = await silo.setUserLibraries({ email: 'm@example.com' }, ['lib_b']);
+    assert.equal(result.success, true);
+  });
+  assert.deepEqual(puts, [
+    { etag: '"v0"', body: { library_ids: ['lib_b'] } },
+    { etag: '"v1"', body: { library_ids: ['lib_b'] } },
+  ]);
+});
+
+test('setUserLibraries refuses administrator accounts and reports a missing account', async () => {
+  await withMockedFetch(async (url, options = {}) => {
+    if (url.includes('identity=admin%40example.com')) {
+      return jsonResponse(200, { items: [memberUser({ email: 'admin@example.com', role: 'admin' })] });
+    }
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [] });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'GET') {
+      return jsonResponse(200, memberUser({ email: 'admin@example.com', role: 'admin' }), { etag: '"v"' });
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    const admin = await silo.setUserLibraries({ email: 'admin@example.com' }, ['lib_a']);
+    assert.equal(admin.success, false);
+    assert.equal(admin.notManaged, true);
+    const missing = await silo.setUserLibraries({ email: 'nobody@example.com' }, ['lib_a']);
+    assert.equal(missing.success, false);
+    assert.equal(missing.notFound, true);
+  });
+});
+
+test('getUserLibraries falls back to the effective policy', async () => {
+  let user = memberUser({ library_ids: ['lib_a'] });
+  await withMockedFetch(async (url, options = {}) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [memberUser()] });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7`) {
+      return jsonResponse(200, user, { etag: '"v"' });
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    assert.deepEqual(await silo.getUserLibraries({ email: 'm@example.com' }), ['lib_a']);
+    user = memberUser({ library_ids: null, effective_policy: { library_ids: ['lib_b'] } });
+    assert.deepEqual(await silo.getUserLibraries({ email: 'm@example.com' }), ['lib_b']);
+    user = memberUser({ library_ids: null, effective_policy: { library_ids: null } });
+    assert.equal(await silo.getUserLibraries({ email: 'm@example.com' }), null);
+  });
+});
+
+test('listLibraries returns id, title and type', async () => {
+  await withMockedFetch(async (url) => {
+    if (url === `${BASE}/api/v2/libraries`) {
+      return jsonResponse(200, { items: [{ id: 3, name: 'Movies', type: 'movies' }, { id: 4 }] });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    assert.deepEqual(await silo.listLibraries(), [
+      { id: '3', title: 'Movies', type: 'movies' },
+      { id: '4', title: 'Library 4', type: undefined },
+    ]);
+  });
+});
+
+test('only Silo can change libraries after the invite', () => {
+  const mediaServer = require('./media-server');
+  assert.equal(mediaServer.canChangeLibrariesLater('silo'), true);
+  assert.equal(mediaServer.canChangeLibrariesLater('plex'), false);
+});

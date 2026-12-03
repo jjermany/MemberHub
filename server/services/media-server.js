@@ -64,6 +64,9 @@ module.exports = {
   // Plex emails its own invitations; Silo returns a claim link that Member
   // Hub must deliver.
   sendsOwnInviteEmail: (id = getProviderId()) => id === 'plex',
+  // Silo accepts library changes on an existing account; Plex members choose
+  // their libraries once, when the invite is created.
+  canChangeLibrariesLater: (id = getProviderId()) => id === 'silo',
   // Plex-only helpers that remain available to Plex-specific code paths.
   listSharedServerMembers: (...args) => plex.listSharedServerMembers(...args),
 };

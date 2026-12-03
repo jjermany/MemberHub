@@ -276,7 +276,7 @@ async function getUserWithEtag(silo, userId) {
   }
   const etag = response.headers.get('etag') || '*';
   const data = await readJson(response);
-  return { user: mapUser(data), etag };
+  return { user: mapUser(data), etag, raw: data };
 }
 
 async function setUserEnabled(silo, userId, enabled) {
@@ -306,6 +306,41 @@ async function setUserEnabled(silo, userId, enabled) {
     await failWith(response, enabled ? 'account re-enable' : 'account disable');
   }
   return { success: true, user: { ...current.user, enabled } };
+}
+
+const NOT_MANAGED_REASON = 'That Silo account is an administrator; change its libraries in Silo.';
+
+/** Replaces an account's library allowlist. A stale ETag is retried once. */
+async function putUserLibraries(silo, userId, libraryIds) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const current = await getUserWithEtag(silo, userId);
+    if (!current) {
+      return { success: false, notFound: true, reason: 'User not found on Silo server' };
+    }
+    if (!isManagedMember(current.user)) {
+      return { success: false, notManaged: true, reason: NOT_MANAGED_REASON };
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const response = await siloRequest(
+      silo,
+      'PUT',
+      `/admin/users/${encodeURIComponent(userId)}`,
+      { body: { library_ids: libraryIds }, headers: { 'If-Match': current.etag } }
+    );
+    if (response.status === 412 && attempt === 0) {
+      continue; // Someone else changed the account; re-read and retry (PUT is idempotent).
+    }
+    if (response.status === 404) {
+      return { success: false, notFound: true, reason: 'User not found on Silo server' };
+    }
+    if (!response.ok) {
+      // eslint-disable-next-line no-await-in-loop
+      await failWith(response, 'library update');
+    }
+    return { success: true };
+  }
+  return { success: false, reason: 'The Silo account kept changing; try again.' };
 }
 
 async function deleteUser(silo, userId) {
@@ -357,7 +392,7 @@ function mapInvitationResponse(data, baseUrl) {
  * Silo would reject at accept time. Otherwise a native invitation bound to the
  * address is created and its claim link returned so Member Hub can email it.
  */
-async function createInvite({ email } = {}, overrideSettings) {
+async function createInvite({ email, libraryIds: requestedLibraryIds } = {}, overrideSettings) {
   const silo = getSiloConfig(overrideSettings);
   const baseUrl = ensureConfiguration(silo);
 
@@ -382,6 +417,12 @@ async function createInvite({ email } = {}, overrideSettings) {
         userId: existing.id,
       });
     }
+    if (Array.isArray(requestedLibraryIds) && requestedLibraryIds.length) {
+      const applied = await putUserLibraries(silo, existing.id, parseLibraryIds(requestedLibraryIds));
+      if (!applied.success) {
+        throw new Error(applied.reason || 'Unable to set the Silo account libraries');
+      }
+    }
     return {
       inviteId: null,
       inviteUrl: `${baseUrl}/`,
@@ -394,7 +435,10 @@ async function createInvite({ email } = {}, overrideSettings) {
   }
 
   const body = { email: normalizedEmail, role: 'user' };
-  const libraryIds = parseLibraryIds(silo.libraryIds);
+  const libraryIds =
+    Array.isArray(requestedLibraryIds) && requestedLibraryIds.length
+      ? parseLibraryIds(requestedLibraryIds)
+      : parseLibraryIds(silo.libraryIds);
   if (libraryIds.length) {
     body.library_ids = libraryIds;
   }
@@ -590,6 +634,63 @@ async function revokeUser({ plexAccountId, email, emails } = {}) {
   return { success: true, shareId: toExternalId(user.id), mode };
 }
 
+function mapLibraries(data) {
+  return (Array.isArray(data && data.items) ? data.items : [])
+    .filter((library) => library && library.id != null)
+    .map((library) => ({
+      id: String(library.id),
+      title: library.name ? String(library.name) : `Library ${library.id}`,
+      type: library.type || undefined,
+      enabled: library.enabled !== false,
+    }));
+}
+
+/** Every library on the server: [{ id, title, type }]. */
+async function listLibraries(overrideSettings) {
+  const silo = getSiloConfig(overrideSettings);
+  ensureConfiguration(silo);
+  const response = await siloRequest(silo, 'GET', '/libraries');
+  if (!response.ok) {
+    await failWith(response, 'library listing');
+  }
+  return mapLibraries(await readJson(response)).map(({ id, title, type }) => ({ id, title, type }));
+}
+
+/** Sets a member account's libraries. Accounts are matched like revocation. */
+async function setUserLibraries(identity = {}, libraryIds, overrideSettings) {
+  const silo = getSiloConfig(overrideSettings);
+  ensureConfiguration(silo);
+  const user = await resolveUserForRevoke(silo, identity);
+  if (!user) {
+    return { success: false, notFound: true, reason: 'No Silo account matches this member yet' };
+  }
+  if (!isManagedMember(user)) {
+    return { success: false, notManaged: true, reason: NOT_MANAGED_REASON };
+  }
+  return putUserLibraries(silo, user.id, parseLibraryIds(libraryIds));
+}
+
+/**
+ * The libraries a member account can see: its own allowlist, else its
+ * effective policy. null means every library; undefined means no account.
+ */
+async function getUserLibraries(identity = {}, overrideSettings) {
+  const silo = getSiloConfig(overrideSettings);
+  ensureConfiguration(silo);
+  const user = await resolveUserForRevoke(silo, identity);
+  if (!user) return undefined;
+  const current = await getUserWithEtag(silo, user.id);
+  if (!current) return undefined;
+  const raw = current.raw || {};
+  const own = Array.isArray(raw.library_ids) ? raw.library_ids : null;
+  const effective =
+    raw.effective_policy && Array.isArray(raw.effective_policy.library_ids)
+      ? raw.effective_policy.library_ids
+      : null;
+  const ids = own || effective;
+  return ids ? ids.map(String) : null;
+}
+
 async function verifyConnection(overrideSettings) {
   const silo = getSiloConfig(overrideSettings);
   const baseUrl = ensureConfiguration(silo);
@@ -623,15 +724,7 @@ async function verifyConnection(overrideSettings) {
   if (!librariesResponse.ok) {
     await failWith(librariesResponse, 'library listing');
   }
-  const librariesData = await readJson(librariesResponse);
-  const libraries = (Array.isArray(librariesData.items) ? librariesData.items : [])
-    .filter((library) => library && library.id != null)
-    .map((library) => ({
-      id: String(library.id),
-      title: library.name ? String(library.name) : `Library ${library.id}`,
-      type: library.type || '',
-      enabled: library.enabled !== false,
-    }));
+  const libraries = mapLibraries(await readJson(librariesResponse));
 
   const configured = parseLibraryIds(silo.libraryIds);
   const known = new Set(libraries.map((library) => library.id));
@@ -666,6 +759,9 @@ module.exports = {
   checkDonorHasPlexShare,
   revokeUser,
   verifyConnection,
+  listLibraries,
+  setUserLibraries,
+  getUserLibraries,
   // exported for tests
   _internal: { toExternalId, toPublicUser, mapUser, mapInvitationResponse, parseLibraryIds, normalizeBaseUrl },
 };
