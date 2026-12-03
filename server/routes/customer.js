@@ -2610,7 +2610,10 @@ router.post(
       });
     }
 
-    if (await memberLibraries.waitsForLibraryChoice(donor, plexService.getProviderId())) {
+    if (
+      (await memberLibraries.waitsForLibraryChoice(donor, plexService.getProviderId())) &&
+      !(await memberInvites.isOnServer(donor))
+    ) {
       return res.status(409).json({
         error: 'Choose your libraries before starting your trial.',
         needsLibraries: true,

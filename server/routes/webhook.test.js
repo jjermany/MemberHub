@@ -1028,3 +1028,27 @@ test('the automatic invite carries the libraries the member picked', { concurren
   assert.deepEqual(calls[0].librarySectionIds, ['2']);
   assert.deepEqual(calls[0].libraryIds, ['2']);
 });
+
+test('a paying member already on the server is not held back for libraries', { concurrency: false }, async (t) => {
+  resetDatabase();
+  seedPlexCatalog();
+  const calls = stubPlexForInvites(t);
+  plexService.listUsers = async () => [{ email: 'already@example.com', id: 'u1' }];
+  createDonor({
+    email: 'already@example.com',
+    name: 'Already',
+    subscriptionId: 'I-LIB-ALREADY',
+    status: 'active',
+    plexAccountId: 'acct-already',
+    plexEmail: 'already@example.com',
+  });
+
+  await postPayment('I-LIB-ALREADY');
+
+  assert.equal(calls.length, 0);
+  const reasons = getRecentEvents(20)
+    .filter((event) => event.eventType === 'invite.auto.skipped')
+    .map((event) => JSON.parse(event.payload).reason);
+  assert.ok(reasons.includes('already_on_server'), reasons.join(','));
+  assert.ok(!reasons.includes('libraries_not_chosen'));
+});

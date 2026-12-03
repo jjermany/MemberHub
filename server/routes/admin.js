@@ -2364,6 +2364,9 @@ router.put(
       return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
     }
     const providerId = plexService.getProviderId();
+    // A member held back until they chose gets their invite once the admin
+    // chooses for them.
+    const wasWaiting = memberLibraries.needsLibraryChoice(donor, providerId);
     let saved;
     try {
       saved = memberLibraries.saveMemberPicks(donor, providerId, req.body && req.body.libraryIds, {
@@ -2378,8 +2381,12 @@ router.put(
     logEvent('donor.libraries.updated', { donorId: donor.id, provider: providerId, by: 'admin' });
 
     let applied = false;
+    let invited = false;
     let message = 'Saved. Applies when their invite is created.';
-    if (plexService.canChangeLibrariesLater(providerId)) {
+    if (wasWaiting) {
+      invited = (await memberInvites.inviteMemberIfReady(saved)).invited;
+      if (invited) message = 'Saved. Their invite is on its way.';
+    } else if (plexService.canChangeLibrariesLater(providerId)) {
       try {
         const result = await plexService
           .getProviderById(providerId)
@@ -2392,6 +2399,8 @@ router.put(
             error: 'That Silo account is an administrator; change its libraries in Silo.',
             csrfToken: res.locals.csrfToken,
           });
+        } else if (memberInvites.hasServerAccessOrInvite(saved)) {
+          message = 'Saved. Their Silo account does not exist yet; save again after they accept their invite.';
         }
       } catch (err) {
         logger.warn('Failed to apply member libraries on Silo', { donorId: donor.id, error: err && err.message });
@@ -2406,6 +2415,7 @@ router.put(
 
     return res.json({
       applied,
+      invited,
       message,
       chosen: true,
       options: await memberLibraries.getMemberLibraryOptions(saved, providerId, { includeHidden: true }),

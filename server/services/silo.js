@@ -392,7 +392,26 @@ function mapInvitationResponse(data, baseUrl) {
  * Silo would reject at accept time. Otherwise a native invitation bound to the
  * address is created and its claim link returned so Member Hub can email it.
  */
-async function createInvite({ email, libraryIds: requestedLibraryIds } = {}, overrideSettings) {
+/**
+ * Drops library ids that no longer exist on the server, so a library deleted
+ * in Silo never makes an invitation or update fail. If the list cannot be
+ * read, the ids are used as given.
+ */
+async function keepLiveLibraryIds(silo, ids) {
+  try {
+    const response = await siloRequest(silo, 'GET', '/libraries');
+    if (!response.ok) return ids;
+    const live = new Set(mapLibraries(await readJson(response)).map((library) => library.id));
+    return ids.filter((id) => live.has(id));
+  } catch (err) {
+    return ids;
+  }
+}
+
+async function createInvite(
+  { email, libraryIds: requestedLibraryIds, keepAccountLibraries = false } = {},
+  overrideSettings
+) {
   const silo = getSiloConfig(overrideSettings);
   const baseUrl = ensureConfiguration(silo);
 
@@ -417,8 +436,13 @@ async function createInvite({ email, libraryIds: requestedLibraryIds } = {}, ove
         userId: existing.id,
       });
     }
-    if (Array.isArray(requestedLibraryIds) && requestedLibraryIds.length) {
-      const applied = await putUserLibraries(silo, existing.id, parseLibraryIds(requestedLibraryIds));
+    // A member who never chose keeps whatever the account already has.
+    const liveIds =
+      Array.isArray(requestedLibraryIds) && requestedLibraryIds.length && !keepAccountLibraries
+        ? await keepLiveLibraryIds(silo, parseLibraryIds(requestedLibraryIds))
+        : [];
+    if (liveIds.length) {
+      const applied = await putUserLibraries(silo, existing.id, liveIds);
       if (!applied.success) {
         throw new Error(applied.reason || 'Unable to set the Silo account libraries');
       }
@@ -437,7 +461,7 @@ async function createInvite({ email, libraryIds: requestedLibraryIds } = {}, ove
   const body = { email: normalizedEmail, role: 'user' };
   const libraryIds =
     Array.isArray(requestedLibraryIds) && requestedLibraryIds.length
-      ? parseLibraryIds(requestedLibraryIds)
+      ? await keepLiveLibraryIds(silo, parseLibraryIds(requestedLibraryIds))
       : parseLibraryIds(silo.libraryIds);
   if (libraryIds.length) {
     body.library_ids = libraryIds;
@@ -667,7 +691,11 @@ async function setUserLibraries(identity = {}, libraryIds, overrideSettings) {
   if (!isManagedMember(user)) {
     return { success: false, notManaged: true, reason: NOT_MANAGED_REASON };
   }
-  return putUserLibraries(silo, user.id, parseLibraryIds(libraryIds));
+  const liveIds = await keepLiveLibraryIds(silo, parseLibraryIds(libraryIds));
+  if (!liveIds.length) {
+    return { success: false, reason: 'None of those libraries exist on the Silo server any more.' };
+  }
+  return putUserLibraries(silo, user.id, liveIds);
 }
 
 /**
@@ -726,14 +754,9 @@ async function verifyConnection(overrideSettings) {
   }
   const libraries = mapLibraries(await readJson(librariesResponse));
 
+  // The old `libraryIds` setting is only read once, to seed the library
+  // catalog; it is no longer validated here because it cannot be edited.
   const configured = parseLibraryIds(silo.libraryIds);
-  const known = new Set(libraries.map((library) => library.id));
-  const missing = configured.filter((id) => !known.has(id));
-  if (missing.length) {
-    throw new Error(
-      `These library IDs do not exist on the Silo server: ${missing.join(', ')}. Re-select libraries and save again.`
-    );
-  }
 
   const version = info.server_version ? ` (Silo ${info.server_version})` : '';
   return {

@@ -1368,6 +1368,8 @@ test('POST /api/admin/subscribers/:id/extend-trial reactivates expired trials', 
     invitedId: 'plex-account-extended',
     librarySectionIds: ['1', '2'],
     libraryIds: ['1', '2'],
+    // They never chose, so an existing server account keeps its libraries.
+    keepAccountLibraries: true,
   });
 
   const refreshed = listDonorsWithDetails().find((item) => item.id === donor.id);
@@ -2590,4 +2592,39 @@ test('admin edits a member’s Silo libraries, including hidden grants', async (
 
   const empty = await putJson(agent, path, csrfToken, { libraryIds: [] });
   assert.equal(empty.status, 400);
+});
+
+test('an admin choosing libraries for a waiting member sends their invite', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('plex', {
+    libraryCatalog: JSON.stringify([
+      { id: '1', title: 'Movies', visibility: 'available' },
+      { id: '2', title: 'Shows', visibility: 'available' },
+    ]),
+  });
+  const calls = [];
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, plexService, 'createInvite', async (payload) => {
+    calls.push(payload);
+    return { inviteId: 'p-1', inviteUrl: 'https://plex.local/i', status: 'pending', invitedAt: new Date().toISOString() };
+  });
+  stubModule(t, emailService, 'sendInviteEmail', async () => {});
+  const donor = createDonor({
+    email: 'waiting@example.com',
+    name: 'Waiting',
+    status: 'active',
+    plexAccountId: 'acct-wait',
+    plexEmail: 'waiting@example.com',
+  });
+
+  const response = await putJson(agent, `/api/admin/subscribers/${donor.id}/libraries`, csrfToken, { libraryIds: ['2'] });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.invited, true);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].librarySectionIds, ['2']);
 });

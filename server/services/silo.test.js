@@ -240,7 +240,7 @@ test('getCurrentPlexShares maps enabled members and pending invitations', async 
   });
 });
 
-test('verifyConnection reports libraries and rejects unknown library ids', async () => {
+test('verifyConnection reports libraries and ignores the retired library setting', async () => {
   const mock = async (url) => {
     if (url === `${BASE}/api/v2/system/info`) {
       return jsonResponse(200, { server_version: '0.9.0', api_major: 2 });
@@ -254,7 +254,9 @@ test('verifyConnection reports libraries and rejects unknown library ids', async
     throw new Error(`unexpected ${url}`);
   };
   await withMockedFetch(mock, async (silo) => {
-    await assert.rejects(silo.verifyConnection(), /do not exist on the Silo server: 2/);
+    // The old "libraries for new members" setting can no longer be edited, so a
+    // stale id in it must not fail the connection test.
+    await silo.verifyConnection();
     const result = await silo.verifyConnection({ libraryIds: '1' });
     assert.match(result.message, /Silo 0\.9\.0/);
     assert.deepEqual(result.libraries, [{ id: '1', title: 'Movies', type: 'movie', enabled: true }]);
@@ -466,4 +468,59 @@ test('only Silo can change libraries after the invite', () => {
   const mediaServer = require('./media-server');
   assert.equal(mediaServer.canChangeLibrariesLater('silo'), true);
   assert.equal(mediaServer.canChangeLibrariesLater('plex'), false);
+});
+
+test('createInvite keeps an existing account’s libraries when asked to', async () => {
+  const puts = [];
+  await withMockedFetch(async (url, options = {}) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [memberUser({ enabled: false })] });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'GET') {
+      return jsonResponse(200, memberUser({ enabled: false }), { etag: '"v"' });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'PUT') {
+      puts.push(JSON.parse(options.body));
+      return jsonResponse(204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    await silo.createInvite({ email: 'm@example.com', libraryIds: ['lib_a'], keepAccountLibraries: true });
+  });
+  assert.deepEqual(puts, [{ enabled: true }]);
+});
+
+test('library ids deleted from Silo are dropped before inviting or updating', async () => {
+  let inviteBody;
+  const puts = [];
+  await withMockedFetch(async (url, options = {}) => {
+    if (url === `${BASE}/api/v2/libraries`) {
+      return jsonResponse(200, { items: [{ id: 'lib_a', name: 'Movies' }] });
+    }
+    if (url.includes('identity=new%40example.com')) {
+      return jsonResponse(200, { items: [] });
+    }
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, { items: [memberUser()] });
+    }
+    if (url === `${BASE}/api/v2/admin/invitations`) {
+      inviteBody = JSON.parse(options.body);
+      return jsonResponse(201, { invitation: { id: '9' }, claim_url: `${BASE}/c` });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'GET') {
+      return jsonResponse(200, memberUser(), { etag: '"v"' });
+    }
+    if (url === `${BASE}/api/v2/admin/users/7` && options.method === 'PUT') {
+      puts.push(JSON.parse(options.body));
+      return jsonResponse(204);
+    }
+    throw new Error(`unexpected ${options.method} ${url}`);
+  }, async (silo) => {
+    await silo.createInvite({ email: 'new@example.com', libraryIds: ['lib_a', 'lib_gone'] });
+    await silo.setUserLibraries({ email: 'm@example.com' }, ['lib_gone', 'lib_a']);
+    const none = await silo.setUserLibraries({ email: 'm@example.com' }, ['lib_gone']);
+    assert.equal(none.success, false);
+  });
+  assert.deepEqual(inviteBody.library_ids, ['lib_a']);
+  assert.deepEqual(puts, [{ library_ids: ['lib_a'] }]);
 });

@@ -97,7 +97,12 @@ async function refreshCatalog(providerId) {
   }
 
   const known = new Map(existing.map((lib) => [lib.id, lib]));
-  const legacy = existing.length === 0 ? legacyDefaultIds(providerId) : null;
+  let legacy = null;
+  if (existing.length === 0) {
+    legacy = Array.isArray(live.legacyDefaultIds)
+      ? live.legacyDefaultIds.map(String)
+      : legacyDefaultIds(providerId);
+  }
   const catalog = live
     .filter((lib) => lib && lib.id !== undefined && lib.id !== null)
     .map((lib) => {
@@ -205,7 +210,12 @@ async function waitsForLibraryChoice(donor, providerId) {
  */
 async function inviteLibraryFields(donor, providerId) {
   const libs = await resolveMemberLibraries(donor, providerId);
-  return libs ? { librarySectionIds: libs, libraryIds: libs } : {};
+  if (!libs) return {};
+  const fields = { librarySectionIds: libs, libraryIds: libs };
+  // Defaults are for new invites only: an existing account of a member who
+  // never chose keeps the libraries it has.
+  if (!hasChosen(donor, providerId)) fields.keepAccountLibraries = true;
+  return fields;
 }
 
 async function resolveMemberLibraries(donor, providerId) {

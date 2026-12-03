@@ -32,6 +32,7 @@ const {
   createDonorEmailVerificationToken,
   createDonorPasswordResetToken,
   getRecentEvents,
+  createInvite,
 } = require('../db');
 const { hashPasswordSync, verifyPasswordSync } = require('../utils/passwords');
 const { totp } = require('../utils/totp');
@@ -1454,4 +1455,46 @@ test('courtesy access waits for library picks', async (t) => {
 
   assert.equal(await customerRouter.ensureCourtesyPlexAccess(getDonorById(donor.id)), null);
   assert.equal(calls.length, 0);
+});
+
+test('a member already on the server can start a trial without choosing libraries', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  seedPlexCatalog();
+  stubPlexInvites(t);
+  plexService.listUsers = async () => [{ email: 'lib-plex@example.com', id: 'plex-lib' }];
+  plexService.getCurrentPlexShares = async () => ({
+    success: true,
+    shares: [{ emails: ['lib-plex@example.com'], userIds: ['plex-lib'], pending: false }],
+  });
+
+  await withTestServer(async (client) => {
+    const donor = await signedInMember(client);
+    const started = await client.post('/customer/trial');
+    assert.equal(started.status, 200);
+    assert.equal(getDonorById(donor.id).hadPreexistingAccess, true);
+  });
+});
+
+test('a Silo member whose invite is not accepted yet is told to save again after accepting', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  settingsStore.updateGroup('silo', {
+    libraryCatalog: JSON.stringify([{ id: 'a', title: 'Movies', visibility: 'available' }]),
+  });
+  const silo = require('../services/silo');
+  const original = silo.setUserLibraries;
+  silo.setUserLibraries = async () => ({ success: false, notFound: true, reason: 'none' });
+  t.after(() => {
+    silo.setUserLibraries = original;
+  });
+
+  await withTestServer(async (client) => {
+    const donor = await signedInMember(client, { status: 'active' });
+    createInvite({ donorId: donor.id, inviteId: 'silo-invite:1', inviteUrl: 'https://silo/c', recipientEmail: donor.email });
+    const saved = await client.request('/customer/libraries', { method: 'PUT', body: { libraryIds: ['a'] } });
+    assert.equal(saved.status, 200);
+    assert.match((await saved.json()).message, /save again after you accept/i);
+  });
 });

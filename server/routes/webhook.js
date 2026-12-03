@@ -764,19 +764,6 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
   }
 
   const providerId = plexService.getProviderId();
-  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
-    // The invite is created when the member saves their library picks.
-    logger.info('Skipping automatic invite: member has not chosen libraries yet', {
-      donorId: donor.id,
-    });
-    logEvent('invite.auto.skipped', {
-      donorId: donor.id,
-      subscriptionId: donor.subscriptionId,
-      reason: 'libraries_not_chosen',
-      ...inviteEmailDiagnostics,
-    });
-    return;
-  }
 
   if (requiresPlexRelink(donor)) {
     logger.info('Proceeding with automatic invite despite Plex email mismatch', {
@@ -1080,6 +1067,22 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       }
       return;
     }
+  }
+
+  // Checked only now, after the server lookups above: members who already
+  // have access (or an invite) are never held back.
+  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
+    // The invite is created when the member saves their library picks.
+    logger.info('Skipping automatic invite: member has not chosen libraries yet', {
+      donorId: donor.id,
+    });
+    logEvent('invite.auto.skipped', {
+      donorId: donor.id,
+      subscriptionId: donor.subscriptionId,
+      reason: 'libraries_not_chosen',
+      ...inviteEmailDiagnostics,
+    });
+    return;
   }
 
   try {

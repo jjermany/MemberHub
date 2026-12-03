@@ -293,6 +293,13 @@ test('invite library fields carry the resolved ids for both providers, or nothin
     librarySectionIds: ['2'],
     libraryIds: ['2'],
   });
+  // A member who never chose gets the defaults for a new invite, but an
+  // existing server account keeps the libraries it has.
+  assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(null), 'plex'), {
+    librarySectionIds: ['1', '2'],
+    libraryIds: ['1', '2'],
+    keepAccountLibraries: true,
+  });
   saveCatalog('plex', [{ id: '1', title: 'Movies', visibility: 'hidden' }]);
   assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(null), 'plex'), {});
 });
@@ -305,4 +312,17 @@ test('a failed catalog build is not retried for a minute', async (t) => {
   assert.deepEqual(await memberLibraries.ensureCatalog('silo'), []);
   assert.equal(calls(), 1);
   memberLibraries._resetCatalogFailures();
+});
+
+test('the first Plex catalog build uses the legacy selection as the server remaps it', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('plex', { librarySectionIds: '1' });
+  const live = [
+    { id: '10', title: 'Movies' },
+    { id: '20', title: 'Shows' },
+  ];
+  live.legacyDefaultIds = ['10'];
+  serveLibraries(t, plex, live);
+  const catalog = await memberLibraries.refreshCatalog('plex');
+  assert.deepEqual(visibilityOf(catalog), { 10: 'available', 20: 'hidden' });
 });

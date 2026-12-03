@@ -3395,12 +3395,16 @@ async function verifyConnection(overrideSettings) {
  * createInvite accepts (the same list the connection test reports).
  */
 async function listLibraries(overrideSettings) {
-  const { libraries } = await verifyConnection(overrideSettings);
-  return (libraries || []).map((library) => ({
+  const { libraries, details } = await verifyConnection(overrideSettings);
+  const result = (libraries || []).map((library) => ({
     id: library.id,
     title: library.title,
     type: library.type || undefined,
   }));
+  // The old default selection, translated to the same ids, seeds the first
+  // library catalog (member-libraries.refreshCatalog).
+  result.legacyDefaultIds = (details && details.librarySectionIds) || [];
+  return result;
 }
 
 async function authenticateAccount({ email, password } = {}, overrideSettings) {

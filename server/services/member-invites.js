@@ -32,6 +32,16 @@ function serverIdentity(donor) {
   };
 }
 
+/** True when the active server already has a share or account for the member. */
+async function isOnServer(donor) {
+  try {
+    const result = await mediaServer.getCurrentPlexShares();
+    return Boolean(result && result.success && mediaServer.checkDonorHasPlexShare(donor, result.shares));
+  } catch (err) {
+    return false;
+  }
+}
+
 /**
  * Creates the member's invite if they are entitled to one and do not have
  * one. Never throws: failures are logged and reported in the result.
@@ -172,7 +182,8 @@ async function updateMemberLibraries(donorInput, libraryIds) {
       } else if (result.notManaged) {
         return { status: 409, body: { error: 'This account is managed in Silo directly; ask us to change its libraries.' } };
       } else {
-        message = 'Saved. Your libraries apply once you have accepted your invite.';
+        message =
+          'Saved. If you have not accepted your invite yet, save again after you accept it so these apply.';
       }
     } catch (err) {
       logger.warn('Could not update the member’s Silo libraries', {
@@ -200,6 +211,7 @@ async function updateMemberLibraries(donorInput, libraryIds) {
 
 module.exports = {
   inviteMemberIfReady,
+  isOnServer,
   getLibraryView,
   getLibrarySummary,
   getLibrarySummarySync,
