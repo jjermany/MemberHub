@@ -192,18 +192,26 @@ function resolveDatabaseFile() {
   const configuredDatabaseFile = process.env.DATABASE_FILE
     ? path.resolve(process.env.DATABASE_FILE)
     : '';
-  const defaultDatabaseFile = path.join(dataDir, 'plex-donate.db');
+  // New installs use member-hub.db. Installs from before the rename keep
+  // their existing plex-donate.db, so no data moves.
+  const legacyDatabaseFile = path.join(dataDir, 'plex-donate.db');
+  const newDatabaseFile = path.join(dataDir, 'member-hub.db');
+  const defaultDatabaseFile =
+    !fs.existsSync(newDatabaseFile) && fs.existsSync(legacyDatabaseFile)
+      ? legacyDatabaseFile
+      : newDatabaseFile;
 
   if (env === 'test') {
     const normalizedDataDir = `${dataDir}${path.sep}`;
     const usesProjectDataFile =
       configuredDatabaseFile &&
       (configuredDatabaseFile === defaultDatabaseFile ||
+        configuredDatabaseFile === legacyDatabaseFile ||
         configuredDatabaseFile.startsWith(normalizedDataDir));
 
     if (!configuredDatabaseFile || configuredDatabaseFile === ':memory:' || usesProjectDataFile) {
       const testDbDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'plex-donate-config-test-db-')
+        path.join(os.tmpdir(), 'member-hub-config-test-db-')
       );
       return path.join(testDbDir, 'database.sqlite');
     }

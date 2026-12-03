@@ -8,7 +8,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 
 test('removing a subscriber cascades related records', (t) => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-'));
   const databaseFile = path.join(tempDir, 'delete-subscriber.db');
 
   t.after(() => {

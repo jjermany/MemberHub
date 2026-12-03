@@ -181,6 +181,10 @@ function scheduleExpiryOnTermination(donor, subscriptionId, newStatus, subscript
   if (!donor || !isTerminalStatus(newStatus) || isTerminalStatus(donor.status)) {
     return null;
   }
+  // Courtesy access does not depend on the subscription.
+  if (donor.courtesyAccess) {
+    return null;
+  }
   if (donor.accessExpiresAt) {
     return null;
   }

@@ -1419,6 +1419,143 @@ async function sendCancellationEmail(
     html,
   });
 }
+/**
+ * Sent when an admin grants courtesy access to an existing member. A member
+ * who still has a PayPal subscription is told plainly that PayPal keeps
+ * billing until they cancel, and that cancelling will not affect access.
+ */
+async function sendCourtesyAccessGrantedEmail(
+  { to, name, hasActiveSubscription = false, subscriptionId },
+  overrideSettings
+) {
+  const smtp = getSmtpConfig(overrideSettings);
+  const mailer = createTransport(smtp);
+  const recipientName = name || 'there';
+  const subject = 'Your {{BRAND_NAME}} access is now complimentary 🎉';
+  const intro =
+    'Great news—the server administrator has made your Plex access complimentary. No subscription or payment is required to keep it.';
+
+  const billingLines = hasActiveSubscription
+    ? [
+        'Your PayPal subscription is still active, so PayPal will keep billing you until you cancel it.',
+        'You can keep it as optional support for the server, or cancel it anytime from your PayPal account. Cancelling will not affect your access.',
+      ]
+    : [];
+
+  const dashboardUrl = resolveDashboardUrl();
+  const dashboardHtml = buildDashboardAccessHtml(dashboardUrl);
+  const dashboardTextLine = buildDashboardAccessText(dashboardUrl);
+
+  const textLines = [`Hi ${recipientName},`, '', intro];
+  if (billingLines.length) {
+    textLines.push('', ...billingLines);
+    if (subscriptionId) {
+      textLines.push('', `Subscription ID: ${subscriptionId}`);
+    }
+  }
+  if (dashboardTextLine) {
+    textLines.push('', dashboardTextLine);
+  }
+  textLines.push(
+    '',
+    'If you have any questions, just reply to this email.',
+    '',
+    '-- {{EMAIL_SIGNOFF}}'
+  );
+
+  const palette = getEmailTonePalette('brand');
+  const html = buildEmailFrameHtml({
+    tone: 'brand',
+    subject,
+    badge: 'Complimentary Member',
+    recipientName,
+    intro,
+    bodyHtml:
+      (billingLines.length
+        ? buildEmailDetailPanelHtml(
+            'About your PayPal subscription',
+            subscriptionId
+              ? [...billingLines, `Subscription ID: ${subscriptionId}`]
+              : billingLines,
+            palette
+          )
+        : '') +
+      '<p style="margin:0 0 16px;color:#0f172a;">If you have any questions, just reply to this email.</p>',
+    dashboardHtml,
+  });
+
+  await mailer.sendMail({
+    from: smtp.from,
+    to,
+    subject,
+    text: textLines.join('\n'),
+    html,
+  });
+}
+
+/**
+ * Sent instead of the usual cancellation email when a courtesy member's
+ * PayPal subscription ends: their support stopped, their access did not.
+ */
+async function sendCourtesySupportEndedEmail(
+  { to, name, subscriptionId },
+  overrideSettings
+) {
+  const smtp = getSmtpConfig(overrideSettings);
+  const mailer = createTransport(smtp);
+  const recipientName = name || 'there';
+  const subject = 'Your PayPal support has ended—your access continues';
+  const intro = 'Thank you for supporting the server.';
+  const accessCopy =
+    'Your PayPal subscription has ended, but your complimentary Plex access continues. You don’t need to do anything.';
+
+  const dashboardUrl = resolveDashboardUrl();
+  const dashboardHtml = buildDashboardAccessHtml(dashboardUrl);
+  const dashboardTextLine = buildDashboardAccessText(dashboardUrl);
+
+  const textLines = [`Hi ${recipientName},`, '', intro, '', accessCopy];
+  if (dashboardTextLine) {
+    textLines.push('', dashboardTextLine);
+  }
+  if (subscriptionId) {
+    textLines.push('', `Subscription ID: ${subscriptionId}`);
+  }
+  textLines.push(
+    '',
+    'If you have any questions, just reply to this email.',
+    '',
+    '-- {{EMAIL_SIGNOFF}}'
+  );
+
+  const palette = getEmailTonePalette('brand');
+  const html = buildEmailFrameHtml({
+    tone: 'brand',
+    subject,
+    badge: 'Complimentary Member',
+    recipientName,
+    intro,
+    bodyHtml:
+      `<p style="margin:0 0 16px;color:#0f172a;">${escapeHtml(accessCopy)}</p>` +
+      (subscriptionId
+        ? buildEmailDetailPanelHtml(
+            'Subscription details',
+            [`Subscription ID: ${subscriptionId}`],
+            palette
+          )
+        : '') +
+      '<p style="margin:0 0 16px;color:#0f172a;">If you have any questions, just reply to this email.</p>',
+    dashboardHtml,
+  });
+
+  await mailer.sendMail({
+    from: smtp.from,
+    to,
+    subject,
+    text: textLines.join('\n'),
+    html,
+  });
+}
+
 async function sendTrialEndingReminderEmail(
   { to, name, accessExpiresAt },
   overrideSettings
@@ -2034,6 +2171,8 @@ module.exports = {
   sendAccountWelcomeEmail,
   sendPasswordResetEmail,
   sendCancellationEmail,
+  sendCourtesyAccessGrantedEmail,
+  sendCourtesySupportEndedEmail,
   sendTrialEndingReminderEmail,
   sendTrialExtendedEmail,
   sendTrialEndedEmail,

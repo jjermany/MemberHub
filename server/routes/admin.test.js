@@ -9,7 +9,7 @@ const path = require('path');
 
 if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
   const testDbDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'plex-donate-admin-router-db-')
+    path.join(os.tmpdir(), 'member-hub-admin-router-db-')
   );
   process.env.DATABASE_FILE = path.join(testDbDir, 'database.sqlite');
 }
@@ -25,7 +25,7 @@ const { test } = require('node:test');
 const config = require('../config');
 
 const testDataDir = fs.mkdtempSync(
-  path.join(os.tmpdir(), 'plex-donate-admin-router-')
+  path.join(os.tmpdir(), 'member-hub-admin-router-')
 );
 config.dataDir = testDataDir;
 
@@ -879,42 +879,127 @@ test('GET /api/admin/subscribers keeps Plex invite disabled for pending donors',
   assert.equal(donor.needsPlexInvite, false);
 });
 
-test('admin can grant and remove courtesy access without changing billing status', async (t) => {
+async function patchCourtesy(agent, csrfToken, donorId, courtesyAccess) {
+  const response = await agent.request(`/api/admin/subscribers/${donorId}/courtesy-access`, {
+    method: 'PATCH',
+    headers: { 'x-csrf-token': csrfToken },
+    body: { courtesyAccess },
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+function captureCourtesyEmails(t) {
+  const sent = [];
+  const original = emailService.sendCourtesyAccessGrantedEmail;
+  emailService.sendCourtesyAccessGrantedEmail = async (payload) => {
+    sent.push(payload);
+  };
+  t.after(() => {
+    emailService.sendCourtesyAccessGrantedEmail = original;
+  });
+  return sent;
+}
+
+test('granting courtesy emails the member and keeps billing status', async (t) => {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
+  const sent = captureCourtesyEmails(t);
   const donor = createDonor({
     email: 'courtesy-toggle@example.com',
     name: 'Courtesy Toggle',
     status: 'pending',
   });
 
-  const grantedResponse = await agent.request(
-    `/api/admin/subscribers/${donor.id}/courtesy-access`,
-    {
-      method: 'PATCH',
-      headers: { 'x-csrf-token': csrfToken },
-      body: { courtesyAccess: true },
-    }
-  );
-  assert.equal(grantedResponse.status, 200);
-  const grantedBody = await grantedResponse.json();
-  assert.equal(grantedBody.donor.courtesyAccess, true);
-  assert.equal(grantedBody.donor.status, 'pending');
+  const body = await patchCourtesy(agent, csrfToken, donor.id, true);
+  assert.equal(body.donor.courtesyAccess, true);
+  assert.equal(body.donor.status, 'pending');
   assert.equal(getDonorById(donor.id).courtesyAccess, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'courtesy-toggle@example.com');
+  assert.equal(sent[0].hasActiveSubscription, false);
+  assert.match(body.message, /emailed/);
 
-  const removedResponse = await agent.request(
-    `/api/admin/subscribers/${donor.id}/courtesy-access`,
-    {
-      method: 'PATCH',
-      headers: { 'x-csrf-token': csrfToken },
-      body: { courtesyAccess: false },
-    }
-  );
-  assert.equal(removedResponse.status, 200);
-  const removedBody = await removedResponse.json();
-  assert.equal(removedBody.donor.courtesyAccess, false);
-  assert.equal(removedBody.donor.status, 'pending');
+  // Granting again does not email twice.
+  await patchCourtesy(agent, csrfToken, donor.id, true);
+  assert.equal(sent.length, 1);
+});
+
+test('granting courtesy to a paying member warns that PayPal keeps billing', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const sent = captureCourtesyEmails(t);
+  const donor = createDonor({
+    email: 'courtesy-paying@example.com',
+    subscriptionId: 'I-COURTESYPAYING',
+    status: 'active',
+  });
+
+  const body = await patchCourtesy(agent, csrfToken, donor.id, true);
+  assert.equal(body.donor.status, 'active');
+  assert.equal(body.donor.subscriptionId, 'I-COURTESYPAYING');
+  assert.match(body.message, /keep billing/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].hasActiveSubscription, true);
+  assert.equal(sent[0].subscriptionId, 'I-COURTESYPAYING');
+});
+
+test('granting courtesy reports a failed email without failing the grant', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const original = emailService.sendCourtesyAccessGrantedEmail;
+  emailService.sendCourtesyAccessGrantedEmail = async () => {
+    throw new Error('SMTP down');
+  };
+  t.after(() => {
+    emailService.sendCourtesyAccessGrantedEmail = original;
+  });
+  const donor = createDonor({ email: 'courtesy-fail@example.com', status: 'pending' });
+
+  const body = await patchCourtesy(agent, csrfToken, donor.id, true);
+  assert.equal(body.donor.courtesyAccess, true);
+  assert.match(body.emailWarning, /could not be sent/);
+});
+
+test('removing courtesy from a member without paid access starts a 24-hour grace period', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  captureCourtesyEmails(t);
+  const donor = createDonor({ email: 'courtesy-remove@example.com', status: 'pending' });
+  await patchCourtesy(agent, csrfToken, donor.id, true);
+
+  const before = Date.now();
+  const body = await patchCourtesy(agent, csrfToken, donor.id, false);
+  assert.equal(body.donor.courtesyAccess, false);
+  // The expiry job only acts on ended statuses.
+  assert.equal(body.donor.status, 'expired');
+  const expiresAt = Date.parse(getDonorById(donor.id).accessExpiresAt);
+  const hours = (expiresAt - before) / (60 * 60 * 1000);
+  assert.ok(hours > 23.9 && hours < 24.1, `expected ~24h grace, got ${hours}`);
+  assert.match(body.message, /ends in 24 hours/);
+});
+
+test('removing courtesy from a paying member leaves their access alone', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  captureCourtesyEmails(t);
+  const donor = createDonor({
+    email: 'courtesy-paid-remove@example.com',
+    subscriptionId: 'I-PAIDREMOVE',
+    status: 'active',
+  });
+  await patchCourtesy(agent, csrfToken, donor.id, true);
+
+  const body = await patchCourtesy(agent, csrfToken, donor.id, false);
+  assert.equal(body.donor.courtesyAccess, false);
+  assert.equal(body.donor.status, 'active');
+  assert.equal(getDonorById(donor.id).accessExpiresAt, null);
+  assert.match(body.message, /unchanged/);
 });
 
 test('creating a setup invite emails the link by default when an address is provided', async (t) => {
@@ -2025,7 +2110,7 @@ test('POST /api/admin/announcements/email sends announcement email to donors', a
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   const sentMessages = [];
@@ -2099,7 +2184,7 @@ test('POST /api/admin/announcements/email uses request payload when provided', a
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   const sentMessages = [];
@@ -2207,7 +2292,7 @@ test('POST /api/admin/announcements/email validates announcement content', async
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   let createTransportCalls = 0;
@@ -2250,7 +2335,7 @@ test('POST /api/admin/automation/ups/test sends a UPS test email to the admin re
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   const sentMessages = [];
@@ -2300,7 +2385,7 @@ test('POST /api/admin/automation/ups/test sends a UPS shutdown test email to the
     host: 'smtp.example.com',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   const sentMessages = [];
@@ -2348,7 +2433,7 @@ test('admin support endpoints list, reply, resolve, and delete requests', async 
     host: 'smtp.test',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   const donor = createDonor({

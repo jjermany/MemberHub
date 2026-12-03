@@ -24,14 +24,27 @@
     <link rel="stylesheet" href="/shared.css?v=accent-20261203" />
 
     <title>Member Hub Invite</title>
-    <script src="/accessibility.js?v=prevent-focus-scroll-20260729"></script>
+    <script src="/accessibility.js?v=member-hub-20261203"></script>
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <script src="/media-server.js?v=silo-note-20261203"></script>
     <script src="/library-picker.js?v=libraries-20261203"></script>
     <script>
       (() => {
         try {
-          const stored = localStorage.getItem('plexDonateTheme');
+          // One-time move of preferences saved under the app's former name.
+          [
+            ['plexDonateTheme', 'memberHubTheme'],
+            ['plexDonateLastInviteId', 'memberHubLastInviteId'],
+            ['plexDonateAnnouncementDismissed', 'memberHubAnnouncementDismissed'],
+            ['plexDonateDashboardView', 'memberHubDashboardView'],
+          ].forEach(([legacyKey, key]) => {
+            const legacy = localStorage.getItem(legacyKey);
+            if (legacy !== null) {
+              if (localStorage.getItem(key) === null) localStorage.setItem(key, legacy);
+              localStorage.removeItem(legacyKey);
+            }
+          });
+          const stored = localStorage.getItem('memberHubTheme');
           const prefersDark =
             window.matchMedia &&
             window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -1303,7 +1316,7 @@
       const themeToggleButton = document.getElementById('theme-toggle');
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       const rootElement = document.documentElement;
-      const THEME_STORAGE_KEY = 'plexDonateTheme';
+      const THEME_STORAGE_KEY = 'memberHubTheme';
 
       function formatBrandCopy(template) {
         if (

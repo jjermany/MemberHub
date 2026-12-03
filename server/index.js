@@ -32,6 +32,7 @@ const {
 
 const app = express();
 
+// Named before the Member Hub rename; renaming it would sign everyone out.
 const SESSION_COOKIE_NAME = 'plex-donate.sid';
 const SESSION_TTL_MS = config.sessionTtlMs;
 const ACCESS_REVOCATION_CHECK_INTERVAL_MS = 1000 * 60 * 5;

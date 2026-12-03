@@ -8,7 +8,7 @@ const path = require('path');
 
 if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
   const testDbDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'plex-donate-customer-db-')
+    path.join(os.tmpdir(), 'member-hub-customer-db-')
   );
   process.env.DATABASE_FILE = path.join(testDbDir, 'database.sqlite');
 }
@@ -43,7 +43,7 @@ const { ensureSessionToken } = require('../utils/session-tokens');
 const settingsStore = require('../state/settings');
 
 const testDataDir = fs.mkdtempSync(
-  path.join(os.tmpdir(), 'plex-donate-customer-router-')
+  path.join(os.tmpdir(), 'member-hub-customer-router-')
 );
 config.dataDir = testDataDir;
 
@@ -290,7 +290,7 @@ test('password reset request sends email for verified donor', async (t) => {
     host: 'smtp.test',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
   });
 
   const sentMessages = [];
@@ -883,7 +883,7 @@ test('customer support workflow creates thread and notifies admin', async (t) =>
     host: 'smtp.test',
     port: 2525,
     secure: false,
-    from: 'Plex Donate <notify@example.com>',
+    from: 'Member Hub <notify@example.com>',
     supportNotificationEmail: 'Support Team <support@example.com>',
   });
 

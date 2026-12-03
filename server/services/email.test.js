@@ -9,7 +9,7 @@ const SMTP_SETTINGS = {
   host: 'smtp.example.com',
   port: 587,
   secure: false,
-  from: 'Plex Donate <support@example.com>',
+  from: 'Member Hub <support@example.com>',
 };
 
 test('verifyConnection delegates to the underlying SMTP transport', async (t) => {
@@ -197,6 +197,88 @@ test('sendSetupLinkEmail presents courtesy accounts as complimentary and payment
   assert.match(messages[0].html, /Complimentary Member/);
   assert.match(messages[0].html, /Your Member Hub superpowers/);
   assert.match(messages[0].html, /Open My Member Hub/);
+});
+
+function captureMail(t) {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async (payload) => messages.push(payload),
+  });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+  });
+  return messages;
+}
+
+test('sendCourtesyAccessGrantedEmail tells paying members PayPal keeps billing', async (t) => {
+  const messages = captureMail(t);
+  await emailService.sendCourtesyAccessGrantedEmail(
+    {
+      to: 'paying@example.com',
+      name: 'Pat',
+      hasActiveSubscription: true,
+      subscriptionId: 'I-PAYING',
+    },
+    SMTP_SETTINGS
+  );
+
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].subject, /complimentary/);
+  assert.match(messages[0].text, /PayPal will keep billing you until you cancel/);
+  assert.match(messages[0].text, /Cancelling will not affect your access/);
+  assert.match(messages[0].text, /Subscription ID: I-PAYING/);
+  assert.match(messages[0].html, /About your PayPal subscription/);
+});
+
+test('sendCourtesyAccessGrantedEmail leaves out billing for members without a subscription', async (t) => {
+  const messages = captureMail(t);
+  await emailService.sendCourtesyAccessGrantedEmail(
+    { to: 'free@example.com', hasActiveSubscription: false },
+    SMTP_SETTINGS
+  );
+
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].text, /No subscription or payment is required/);
+  assert.doesNotMatch(messages[0].text, /PayPal/);
+});
+
+test('courtesy emails name Silo when it is the active media server', async (t) => {
+  const messages = captureMail(t);
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo' });
+  t.after(() => {
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  await emailService.sendCourtesyAccessGrantedEmail(
+    { to: 'silo@example.com', hasActiveSubscription: false },
+    SMTP_SETTINGS
+  );
+  await emailService.sendCourtesySupportEndedEmail(
+    { to: 'silo@example.com', subscriptionId: 'I-SILO' },
+    SMTP_SETTINGS
+  );
+
+  assert.equal(messages.length, 2);
+  for (const message of messages) {
+    assert.match(message.text, /Silo access/);
+    assert.doesNotMatch(message.text, /\bPlex\b/);
+  }
+});
+
+test('sendCourtesySupportEndedEmail says access continues', async (t) => {
+  const messages = captureMail(t);
+  await emailService.sendCourtesySupportEndedEmail(
+    { to: 'ended@example.com', name: 'Sam', subscriptionId: 'I-ENDED' },
+    SMTP_SETTINGS
+  );
+
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].subject, /your access continues/);
+  assert.match(messages[0].text, /complimentary Plex access continues/);
+  assert.match(messages[0].text, /Subscription ID: I-ENDED/);
+  assert.doesNotMatch(messages[0].text, /scheduled to end/);
 });
 
 test('sendSubscriptionThankYouEmail includes payment and subscription details', async (t) => {

@@ -251,6 +251,7 @@ async function handleSubscriptionEvent(event) {
         resource,
         status: terminationStatus,
         eventType: event.event_type,
+        previousStatus,
       })) || donor;
     return;
   }
@@ -274,13 +275,17 @@ async function handleSubscriptionEvent(event) {
 
 async function handleCancellation(
   donor,
-  { subscriptionId, resource, status: statusOverride, eventType }
+  { subscriptionId, resource, status: statusOverride, eventType, previousStatus = '' }
 ) {
   const normalizedStatus = (statusOverride || 'cancelled').toLowerCase();
 
   const updatedDonor = updateDonorStatus(subscriptionId, normalizedStatus);
   if (updatedDonor) {
     donor = updatedDonor;
+  }
+
+  if (donor.courtesyAccess) {
+    return handleCourtesyCancellation(donor, { subscriptionId, eventType, previousStatus });
   }
 
   const { expiresAt, source } = await resolveAccessExpirationTimestamp(
@@ -372,6 +377,50 @@ async function handleCancellation(
     status: donor.status,
     eventType,
   });
+  return donor;
+}
+
+/**
+ * A courtesy member's PayPal subscription ended. Their support stopped but
+ * their access did not: schedule no end date and thank them rather than send
+ * the "your access is ending" email.
+ */
+async function handleCourtesyCancellation(
+  donor,
+  { subscriptionId, eventType, previousStatus = '' }
+) {
+  if (donor.accessExpiresAt) {
+    donor = setDonorAccessExpirationBySubscription(subscriptionId, null) || donor;
+  }
+  logEvent('donor.access.expiration.preserved', {
+    donorId: donor.id,
+    subscriptionId,
+    status: donor.status,
+    reason: 'courtesy_access',
+    source: 'paypal-webhook',
+    eventType,
+  });
+
+  // PayPal can send cancelled, then expired, for the same subscription:
+  // thank the member only when it first ends.
+  const alreadyThanked = ['cancelled', 'canceled', 'expired', 'suspended'].includes(
+    previousStatus
+  );
+  if (donor.email && !alreadyThanked) {
+    try {
+      await emailService.sendCourtesySupportEndedEmail({
+        to: donor.email,
+        name: donor.name,
+        subscriptionId,
+      });
+      logEvent('donor.courtesy_support_ended.email.sent', {
+        donorId: donor.id,
+        subscriptionId,
+      });
+    } catch (err) {
+      logger.warn('Failed to send courtesy support-ended email', err.message);
+    }
+  }
   return donor;
 }
 

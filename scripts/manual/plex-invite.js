@@ -11,7 +11,7 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 
 // Get the most recent donor with Plex linked
-const dbPath = process.env.DATABASE_FILE || path.join(projectRoot, 'data', 'plex-donate.db');
+const { databaseFile: dbPath } = require(path.join(projectRoot, 'server', 'config'));
 const db = new Database(dbPath, { readonly: true });
 
 console.log('\n=== Checking Database ===');

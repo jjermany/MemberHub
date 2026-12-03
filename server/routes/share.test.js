@@ -9,7 +9,7 @@ const vm = require('node:vm');
 
 if (!process.env.DATABASE_FILE || process.env.DATABASE_FILE === ':memory:') {
   const testDbDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'plex-donate-share-db-')
+    path.join(os.tmpdir(), 'member-hub-share-db-')
   );
   process.env.DATABASE_FILE = path.join(testDbDir, 'database.sqlite');
 }
@@ -21,7 +21,7 @@ const session = require('express-session');
 
 const config = require('../config');
 const TEST_ADMIN_PASSWORD = 'admin-test-password';
-const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-test-data-'));
+const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-test-data-'));
 config.dataDir = testDataDir;
 
 const shareRouter = require('./share');

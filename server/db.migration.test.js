@@ -47,7 +47,7 @@ function createLegacyDatabase(filePath) {
 }
 
 test('legacy databases migrate invite links and donors', (t) => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-'));
   const legacyDbFile = path.join(tempDir, 'legacy.db');
   createLegacyDatabase(legacyDbFile);
   t.after(() => {

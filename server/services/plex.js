@@ -1819,6 +1819,9 @@ async function buildSharedServerUrl(plex, inviteId) {
   return buildPlexTvUrl(`${basePath}/${encodedId}`, plex);
 }
 
+// Keep the 'plex-donate' identifier from before the Member Hub rename: Plex
+// ties authorised devices and tokens to it, so changing it would sign the
+// server out of Plex.
 function getClientIdentifier(plex) {
   if (!plex) {
     return 'plex-donate';

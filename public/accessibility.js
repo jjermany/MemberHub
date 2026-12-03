@@ -110,7 +110,7 @@
     }
   }
 
-  window.PlexDonateA11y = {
+  window.MemberHubA11y = {
     activateDialog,
     deactivateDialog,
     enhanceStatusRegions,

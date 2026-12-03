@@ -8,7 +8,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 
 test('unchanged subscription refreshes preserve the donor modified date', (t) => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plex-donate-refresh-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-refresh-'));
   const databaseFile = path.join(tempDir, 'donor-refresh.db');
 
   t.after(() => {
