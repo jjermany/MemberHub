@@ -21,13 +21,14 @@ test('the Silo welcome names both features and links the official mobile apps', 
     [
       ['Apple TV', 'App Store', 'Silo Media Player'],
       ['Android TV and Google TV', 'Play Store', 'Silo'],
-      ['Roku', 'Roku Channel Store', 'Silo'],
+      ['Roku', 'Roku Channel Store', 'Silo Media Player'],
       ['Fire TV', 'Amazon Appstore', 'Silo Media Player'],
     ]
   );
   assert.equal(welcome.tv[3].url, 'https://www.amazon.com/Silo-Media-Player/dp/B0HSQRZ55N');
   assert.equal(welcome.tv[0].url, 'https://apps.apple.com/us/app/silo-media-player/id6784878771');
-  assert.match(welcome.tv[2].text, /^Roku: search “Silo” in the Roku Channel Store\.$/);
+  assert.match(welcome.tv[2].text, /^Roku: search “Silo Media Player” in the Roku Channel Store\.$/);
+  assert.equal(welcome.tv[2].url, 'https://channelstore.roku.com/details/3870f32c3519de21064dfb40bd9c5e4d:290595e8fc2f8a2e115eb24059e53eee/silo-media-player');
   assert.match(welcome.signIn, /https:\/\/silo\.example\.com/);
 });
 
