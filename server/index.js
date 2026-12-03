@@ -6,6 +6,7 @@ const bodyParser = require('body-parser');
 const config = require('./config');
 const adminRouter = require('./routes/admin');
 const webhookRouter = require('./routes/webhook');
+const adminNotifications = require('./services/admin-notifications');
 const automationRouter = require('./routes/automation');
 const shareRouter = require('./routes/share');
 const customerRouter = require('./routes/customer');
@@ -303,6 +304,13 @@ function getSubscriptionRefreshKey(donor) {
   return '';
 }
 
+// Failed revocations are retried with exponential backoff (5 min doubling to
+// 6 h) so a persistent outage does not flood the activity log; the first
+// failure for a member notifies the admin.
+const revokeRetryState = new Map();
+const REVOKE_RETRY_BASE_MS = 5 * 60 * 1000;
+const REVOKE_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
+
 async function processAccessExpirations() {
   if (isProcessingAccessExpirations) {
     return;
@@ -320,6 +328,10 @@ async function processAccessExpirations() {
     }
 
     for (const donor of donors) {
+      const retry = revokeRetryState.get(donor.id);
+      if (retry && retry.nextAttemptAt > Date.now()) {
+        continue;
+      }
       try {
         let donorForRevocation = donor;
         let statusForEvent = donor.status;
@@ -356,15 +368,38 @@ async function processAccessExpirations() {
           }
         );
         if (revocation && revocation.completed === false) {
-          // Keep the expiry so the next run retries the revocation.
+          // Keep the expiry so a later run retries the revocation.
+          const attempts = (retry ? retry.attempts : 0) + 1;
+          const delay = Math.min(
+            REVOKE_RETRY_MAX_MS,
+            REVOKE_RETRY_BASE_MS * 2 ** (attempts - 1)
+          );
+          revokeRetryState.set(donor.id, {
+            attempts,
+            nextAttemptAt: Date.now() + delay,
+          });
           logEvent('donor.access.revoke.retry_scheduled', {
             donorId: donor.id,
             subscriptionId: donor.subscriptionId,
             status: statusForEvent,
             source: 'scheduled-job',
+            attempts,
+            nextAttemptInMinutes: Math.round(delay / 60000),
             error: revocation.error || '',
           });
+          if (attempts === 1) {
+            adminNotifications
+              .notifyRevocationFailed({
+                donor: donorForRevocation,
+                error: revocation.error,
+                nextAttemptInMinutes: Math.round(delay / 60000),
+              })
+              .catch((err) =>
+                logger.warn('Failed to send revocation failure notification', err && err.message)
+              );
+          }
         } else {
+          revokeRetryState.delete(donor.id);
           setDonorAccessExpirationById(donor.id, null);
           logEvent('donor.access.expiration.reached', {
             donorId: donor.id,

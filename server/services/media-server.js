@@ -41,7 +41,12 @@ module.exports = {
   getProviderInfo: getMediaServerInfo,
   isConfigured: dispatch('isConfigured'),
   createInvite: dispatch('createInvite'),
-  cancelInvite: dispatch('cancelInvite'),
+  // An invite is cancelled on the server that created it, whichever provider
+  // is active now.
+  cancelInvite: (inviteId, ...rest) =>
+    silo.isSiloInviteId(String(inviteId || ''))
+      ? silo.cancelInvite(inviteId, ...rest)
+      : plex.cancelInvite(inviteId, ...rest),
   listUsers: dispatch('listUsers'),
   getCurrentPlexShares: dispatch('getCurrentPlexShares'),
   revokeUser: dispatch('revokeUser'),

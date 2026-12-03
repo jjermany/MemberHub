@@ -31,6 +31,15 @@ const REQUEST_TIMEOUT_MS = 15000;
 // provider-neutral matching never confuses the two.
 const EXTERNAL_ID_PREFIX = 'silo:';
 
+// Invitation ids are stored on invite records (`plexInviteId`); namespace
+// them so a Plex invite id is never sent to Silo (or the reverse) after the
+// admin switches providers.
+const INVITE_ID_PREFIX = 'silo-invite:';
+
+function isSiloInviteId(value) {
+  return typeof value === 'string' && value.startsWith(INVITE_ID_PREFIX);
+}
+
 function toExternalId(id) {
   return id == null || id === '' ? '' : `${EXTERNAL_ID_PREFIX}${id}`;
 }
@@ -237,14 +246,20 @@ async function findUserByIdentity(silo, identity) {
     return null;
   }
   const response = await siloRequest(silo, 'GET', '/admin/users', {
-    query: { identity: value, limit: 1 },
+    query: { identity: value, limit: 10 },
   });
   if (!response.ok) {
     await failWith(response, 'user lookup');
   }
   const data = await readJson(response);
-  const first = Array.isArray(data.items) ? data.items[0] : null;
-  return mapUser(first);
+  const wanted = normalizeEmail(value);
+  // Never trust the filter alone: act only on an exact email/username match.
+  const match = (Array.isArray(data.items) ? data.items : []).find(
+    (item) =>
+      item &&
+      (normalizeEmail(item.email) === wanted || normalizeEmail(item.username) === wanted)
+  );
+  return mapUser(match || null);
 }
 
 async function getUserWithEtag(silo, userId) {
@@ -322,7 +337,7 @@ async function deleteUser(silo, userId) {
 function mapInvitationResponse(data, baseUrl) {
   const invitation = (data && data.invitation) || {};
   return {
-    inviteId: invitation.id == null ? null : String(invitation.id),
+    inviteId: invitation.id == null ? null : `${INVITE_ID_PREFIX}${invitation.id}`,
     inviteUrl: data && data.claim_url ? String(data.claim_url) : `${baseUrl}/`,
     sharedLibraries: Array.isArray(invitation.library_ids)
       ? invitation.library_ids.map((id) => ({ id: String(id) }))
@@ -383,9 +398,11 @@ async function createInvite({ email } = {}, overrideSettings) {
   if (libraryIds.length) {
     body.library_ids = libraryIds;
   }
-  if (silo.inviteDelivery === 'silo') {
-    body.delivery = 'email';
-  }
+  // `delivery` is omitted on purpose: the invitation stays bound to this
+  // address (so revocation can match the account by email later) and Silo
+  // returns the claim link, which Member Hub emails. A `link` invitation
+  // cannot carry an email, so it is not used. If Silo has its own SMTP
+  // configured it may also email the member.
 
   // Invitation creation is non-retryable per the Silo contract: never retry.
   const response = await siloRequest(silo, 'POST', '/admin/invitations', { body });
@@ -410,11 +427,15 @@ async function cancelInvite(inviteId, overrideSettings) {
   if (!inviteId) {
     throw new Error('Invite id is required to cancel Silo invites');
   }
+  if (!isSiloInviteId(String(inviteId))) {
+    return { success: false, reason: 'Invite was not created on Silo' };
+  }
   const silo = getSiloConfig(overrideSettings);
+  const rawId = String(inviteId).slice(INVITE_ID_PREFIX.length);
   const response = await siloRequest(
     silo,
     'DELETE',
-    `/admin/invitations/${encodeURIComponent(inviteId)}`
+    `/admin/invitations/${encodeURIComponent(rawId)}`
   );
   if (response.status === 404 || response.status === 410) {
     return { success: false, reason: 'Invite not found on Silo server' };
@@ -430,8 +451,14 @@ async function listUsers(overrideSettings) {
   if (!isConfigured(silo)) {
     return [];
   }
+  // Only accounts that currently have access count as "on the server":
+  // disabled accounts (revoked members) must be re-enabled through
+  // createInvite, and administrator accounts are never managed here.
   const items = await listAllPages(silo, '/admin/users');
-  return items.map(mapUser).filter(Boolean).map(toPublicUser);
+  return items
+    .map(mapUser)
+    .filter((user) => user && user.enabled && isManagedMember(user))
+    .map(toPublicUser);
 }
 
 async function listInvitations(silo) {
@@ -476,7 +503,10 @@ async function getCurrentPlexShares() {
 
   const shares = users.map((user) => ({
     id: toExternalId(user.id),
-    emails: [user.email, user.username].filter(Boolean),
+    // Only real addresses: these feed imports that email members.
+    emails: [user.email, user.username].filter(
+      (value) => typeof value === 'string' && value.includes('@')
+    ),
     userIds: [toExternalId(user.id)],
     status: 'accepted',
     pending: false,
@@ -539,7 +569,8 @@ async function revokeUser({ plexAccountId, email, emails } = {}) {
   if (!isConfigured(silo)) {
     return { skipped: true, reason: 'Silo integration disabled' };
   }
-  if (!email && !(Array.isArray(emails) && emails.length)) {
+  const hasSiloId = String(plexAccountId || '').startsWith(EXTERNAL_ID_PREFIX);
+  if (!email && !(Array.isArray(emails) && emails.length) && !hasSiloId) {
     throw new Error('An email address is required to revoke Silo access');
   }
 
@@ -627,6 +658,7 @@ async function verifyConnection(overrideSettings) {
 module.exports = {
   getSiloConfig,
   isConfigured,
+  isSiloInviteId,
   createInvite,
   cancelInvite,
   listUsers,

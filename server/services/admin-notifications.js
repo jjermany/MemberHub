@@ -189,7 +189,26 @@ async function notifyPlexRevoked({ donor, reason, context }) {
   });
 }
 
+async function notifyRevocationFailed({ donor, error, nextAttemptInMinutes }) {
+  const donorLabel = formatDonorLabel(donor);
+  const includesEmail = donorLabelIncludesEmail(donor, donorLabel);
+  await sendNotification({
+    enabledKey: 'onPlexRevoked',
+    subject: `[Admin] Access revocation failed: ${donorLabel}`,
+    heading: 'Access revocation failed',
+    intro: `${donorLabel} still has media server access because automatic revocation failed. Member Hub will keep retrying.`,
+    facts: [
+      { label: 'Donor', value: donorLabel },
+      ...(includesEmail ? [] : [{ label: 'Email', value: donor && donor.email }]),
+      { label: 'Error', value: error || 'unknown error' },
+      { label: 'Next attempt', value: `in about ${nextAttemptInMinutes || 5} minutes` },
+    ],
+    dashboardUrl: emailService.resolveAdminDashboardUrl(),
+  });
+}
+
 module.exports = {
+  notifyRevocationFailed,
   notifyDonorCreated,
   notifyTrialStarted,
   notifySubscriptionStarted,

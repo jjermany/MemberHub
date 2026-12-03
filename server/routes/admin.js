@@ -1552,7 +1552,14 @@ router.post(
         plexEmail: freshDonor?.plexEmail,
       });
 
-      if (freshDonor && (freshDonor.plexAccountId || freshDonor.plexEmail)) {
+      // Plex identity data is only reconciled against Plex. With another
+      // media server active, keep it (it is needed to revoke Plex access and
+      // if the admin switches back).
+      if (
+        plexService.requiresAccountLink() &&
+        freshDonor &&
+        (freshDonor.plexAccountId || freshDonor.plexEmail)
+      ) {
         try {
           logger.info('[REFRESH DEBUG] Fetching current Plex shares...');
           const plexResult = await plexService.getCurrentPlexShares();

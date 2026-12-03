@@ -81,7 +81,7 @@ test('createInvite creates a native invitation bound to the email', async () => 
     throw new Error(`unexpected ${url}`);
   }, async (silo) => {
     const result = await silo.createInvite({ email: 'Member@Example.com' });
-    assert.equal(result.inviteId, '42');
+    assert.equal(result.inviteId, 'silo-invite:42');
     assert.equal(result.inviteUrl, `${BASE}/invite#tok`);
     assert.equal(result.status, 'pending');
   });
@@ -292,5 +292,53 @@ test('media-server dispatcher follows the selected provider', async () => {
     });
     const users = await mediaServer.listUsers();
     assert.equal(users[0].id, 'silo:4');
+  });
+});
+
+test('cancelInvite only sends Silo-created invite ids to Silo', async () => {
+  const urls = [];
+  await withMockedFetch(async (url, options = {}) => {
+    urls.push(`${options.method} ${url}`);
+    return jsonResponse(204);
+  }, async (silo) => {
+    assert.deepEqual(await silo.cancelInvite('42'), {
+      success: false,
+      reason: 'Invite was not created on Silo',
+    });
+    assert.deepEqual(await silo.cancelInvite('silo-invite:42'), { success: true });
+  });
+  assert.deepEqual(urls, [`DELETE ${BASE}/api/v2/admin/invitations/42`]);
+});
+
+test('listUsers hides disabled and administrator accounts so revoked members get re-enabled', async () => {
+  await withMockedFetch(async (url) => {
+    if (url.startsWith(`${BASE}/api/v2/admin/users?`)) {
+      return jsonResponse(200, {
+        items: [
+          { id: '1', email: 'admin@example.com', enabled: true, role: 'admin' },
+          { id: '2', email: 'revoked@example.com', enabled: false, role: 'user' },
+          { id: '3', email: 'active@example.com', enabled: true, role: 'user' },
+        ],
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    const users = await silo.listUsers();
+    assert.deepEqual(users.map((u) => u.email), ['active@example.com']);
+  });
+});
+
+test('identity lookup ignores loose matches from the server', async () => {
+  await withMockedFetch(async (url) => {
+    if (url.includes('identity=')) {
+      return jsonResponse(200, {
+        items: [{ id: '8', email: 'ann.other@example.com', username: 'ann', enabled: true, role: 'user' }],
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  }, async (silo) => {
+    const result = await silo.revokeUser({ email: 'ann@example.com' });
+    assert.equal(result.success, false);
+    assert.match(result.reason, /No Silo account matches/);
   });
 });

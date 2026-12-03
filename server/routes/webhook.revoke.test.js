@@ -211,3 +211,47 @@ test('emails use the selected media server name', { concurrency: false }, async 
   assert.doesNotMatch(sent[0].text, /\bPlex\b/);
   assert.match(sent[0].text, /invite#t/);
 });
+
+test('a late payment for a removed subscriber does not recreate active access', { concurrency: false }, async (t) => {
+  resetDatabase();
+  stub(t, paypalService, 'verifyWebhookSignature', async () => ({ verified: true }));
+  stub(t, paypalService, 'getSubscription', async () => ({
+    status: 'CANCELLED',
+    subscriber: { email_address: 'removed@example.com' },
+  }));
+  const server = await startServer();
+  try {
+    await postEvent(server.origin, {
+      id: 'EVT-4',
+      event_type: 'PAYMENT.SALE.COMPLETED',
+      resource: { id: 'PAY-2', billing_agreement_id: 'I-REMOVED', amount: { total: '5.00', currency: 'USD' } },
+    });
+  } finally {
+    await server.close();
+  }
+  const row = db.prepare("SELECT status FROM donors WHERE paypal_subscription_id = 'I-REMOVED'").get();
+  assert.ok(row);
+  assert.equal(row.status, 'cancelled');
+});
+
+test('switching to Silo still revokes access members hold on Plex', { concurrency: false }, async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const silo = require('../services/silo');
+  const plexCalls = [];
+  stub(t, silo, 'isConfigured', () => true);
+  stub(t, silo, 'revokeUser', async () => ({ success: false, reason: 'No Silo account matches' }));
+  stub(t, plexService, 'isConfigured', () => true);
+  stub(t, plexService, 'revokeUser', async (args) => {
+    plexCalls.push(args);
+    return { success: true };
+  });
+  const donor = createDonor({ email: 'old@example.com', subscriptionId: 'I-OLD', status: 'cancelled' });
+  db.prepare('UPDATE donors SET plex_account_id = ? WHERE id = ?').run('123456', donor.id);
+
+  const outcome = await webhookRouter.revokeDonorAccess(getDonorById(donor.id), { context: 'test' });
+  assert.equal(outcome.completed, true);
+  assert.equal(plexCalls.length, 1);
+  assert.equal(plexCalls[0].plexAccountId, '123456');
+});

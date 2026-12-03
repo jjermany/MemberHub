@@ -133,6 +133,42 @@ Each integration also provides a **Test** button directly beneath the save actio
 
 PayPal settings now include fields for the subscription plan ID, recurring price, and currency. The plan ID powers the "Open PayPal subscription" button on shareable invite pages, and the price is shown as a reminder to donors before they generate their Plex invite.
 
+### Choosing a media server (Plex or Silo)
+
+Member Hub can grant access on **Plex** or **Silo**. Pick one under
+**Integrations → Media server**, configure and test that server's form, then
+save the choice. Invites, revocations, access checks, member-facing wording,
+and emails follow the active server. Switching does not migrate existing
+members: it changes where new invites and revocations are sent.
+
+#### Silo setup
+
+1. In Silo, sign in as an administrator and create an API key. Leave scopes
+   empty (an unscoped key): invitations and library listing are not covered by
+   the narrow `admin:users` scope.
+2. In Member Hub, open **Integrations → Silo invites** and enter the Silo
+   **Server URL** (the main Silo address, not the Jellyfin-compatible port) and
+   the **API key** (`sa_…`).
+3. Click **Test Silo connection**. The test checks reachability, administrator
+   access, and loads your libraries so you can choose which ones new members get.
+   With none selected, new members inherit Silo's default library access.
+4. Choose what happens **when access ends**: disable the Silo account
+   (recommended; it is re-enabled automatically if the member subscribes again)
+   or delete it.
+5. Choose **invite delivery**: Member Hub emails the Silo claim link (default),
+   or Silo emails it (requires SMTP in Silo).
+6. Select **Silo** under **Media server** and save.
+
+How it maps:
+
+- A new member gets a Silo invitation bound to their email. If that email
+  already has a Silo account, the account is (re-)enabled instead.
+- Members do not link a Plex account when Silo is active.
+- Members are matched to Silo accounts by email. Silo administrator and owner
+  accounts are never modified.
+- If a revocation fails (for example, Silo is offline), the access expiry is
+  kept and the scheduled job retries.
+
 ### Running
 
 ```bash

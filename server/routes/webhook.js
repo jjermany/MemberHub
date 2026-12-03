@@ -18,10 +18,13 @@ const {
   setDonorPreexistingAccess,
 } = require('../db');
 const plexService = require('../services/media-server');
+const plexProvider = require('../services/plex');
+const siloProvider = require('../services/silo');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
 const logger = require('../utils/logger');
 const { isInviteStale } = require('../utils/invite-stale');
+const { mapPaypalSubscriptionStatus } = require('../utils/paypal');
 const {
   normalizeEmail,
   getInviteEmailDiagnostics,
@@ -463,6 +466,8 @@ async function revokeDonorAccess(donor, options = {}) {
     }
   }
 
+  await revokeOnInactiveProvider(donor, identityEmails, latestInvite, options);
+
   const invite = getLatestActiveInviteForDonor(donor.id);
   if (invite && invite.plexInviteId) {
     try {
@@ -478,6 +483,58 @@ async function revokeDonorAccess(donor, options = {}) {
   }
 
   return completed ? { completed: true } : { completed: false, error: failure };
+}
+
+/**
+ * After the admin switches media servers, members granted access on the
+ * previous server still hold it there. Best effort: also revoke on the
+ * inactive provider when the member has an identity that belongs to it.
+ *  - Plex: a linked Plex account id (Silo ids are namespaced `silo:`).
+ *  - Silo: an invite record created on Silo, or a namespaced Silo id.
+ * Failures are logged for the admin but do not block the active revocation.
+ */
+async function revokeOnInactiveProvider(donor, identityEmails, latestInvite, options = {}) {
+  const activeProvider = plexService.getProviderId();
+  const accountId = donor.plexAccountId ? String(donor.plexAccountId) : '';
+  let provider = null;
+  let name = '';
+  if (activeProvider === 'silo') {
+    if (!accountId || accountId.startsWith('silo:') || !plexProvider.isConfigured()) {
+      return;
+    }
+    provider = plexProvider;
+    name = 'plex';
+  } else {
+    const createdOnSilo =
+      accountId.startsWith('silo:') ||
+      Boolean(latestInvite && siloProvider.isSiloInviteId(String(latestInvite.plexInviteId || '')));
+    if (!createdOnSilo || !siloProvider.isConfigured()) {
+      return;
+    }
+    provider = siloProvider;
+    name = 'silo';
+  }
+  try {
+    const result = await provider.revokeUser({
+      plexAccountId: donor.plexAccountId,
+      email: identityEmails[0] || donor.email,
+      emails: identityEmails,
+    });
+    logEvent('media_server.secondary_revoke', {
+      donorId: donor.id,
+      provider: name,
+      success: Boolean(result && result.success),
+      reason: (result && result.reason) || '',
+      context: options.context,
+    });
+  } catch (err) {
+    logger.warn(`Failed to revoke access on inactive ${name} server`, err.message);
+    logEvent('media_server.secondary_revoke_failed', {
+      donorId: donor.id,
+      provider: name,
+      error: err.message,
+    });
+  }
 }
 
 function extractSubscriptionIdFromPayment(resource = {}) {
@@ -573,11 +630,11 @@ async function handlePaymentEvent(event) {
 
   // A delayed or replayed payment must not resurrect a subscription that has
   // ended. Confirm with PayPal before reactivating a terminal member.
-  if (['cancelled', 'expired', 'suspended'].includes(previousStatus) && !donorWasMissing) {
+  if (['cancelled', 'expired', 'suspended'].includes(previousStatus)) {
     let liveStatus = '';
     try {
       const live = await paypalService.getSubscription(subscriptionId);
-      liveStatus = String((live && live.status) || '').toLowerCase();
+      liveStatus = mapPaypalSubscriptionStatus((live && live.status) || '');
     } catch (err) {
       logger.warn('Unable to confirm subscription status for payment event', err.message);
     }

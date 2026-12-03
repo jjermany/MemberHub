@@ -1853,8 +1853,14 @@ router.post(
       }
     }
 
+    const emailChanged = email !== normalizeEmail(donor.email);
     const updates = { email, name };
     let updatedDonor = updateDonorContact(donor.id, updates);
+    if (emailChanged) {
+      // Outstanding reset links were sent to the old address; they must not
+      // be able to verify the new one.
+      clearDonorPasswordResetTokens(donor.id);
+    }
     const existingSubscription = normalizeSubscriptionId(
       updatedDonor.subscriptionId || ''
     );

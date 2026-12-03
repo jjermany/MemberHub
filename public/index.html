@@ -1388,7 +1388,7 @@
                   <label>
                     Server URL
                     <input name="baseUrl" type="url" placeholder="https://silo.example.com" autocomplete="off" />
-                    <span class="help">Members are sent here to sign in and watch.</span>
+                    <span class="help">Members are sent here to sign in and watch. Member Hub emails each invite link; if Silo has email set up, Silo may email it too.</span>
                   </label>
                   <label>
                     API key
@@ -1401,14 +1401,6 @@
                       <option value="delete">Delete account</option>
                     </select>
                     <span class="help">Recommended: disable. Disabled Silo accounts are re-enabled automatically if the member subscribes again.</span>
-                  </label>
-                  <label>
-                    Invite delivery
-                    <select name="inviteDelivery">
-                      <option value="memberhub">Member Hub sends it</option>
-                      <option value="silo">Silo sends it</option>
-                    </select>
-                    <span class="help">"Silo sends it" requires email to be configured in Silo.</span>
                   </label>
                   <fieldset class="silo-library-picker" data-silo-libraries>
                     <legend>Library access</legend>
