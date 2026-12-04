@@ -773,3 +773,31 @@ test('sendSetupLinkEmail leaves Silo out while Plex is active', async (t) => {
   assert.doesNotMatch(messages[0].text, /Silo/);
   assert.match(messages[0].text, /connect Plex/);
 });
+
+test('sendTrialExtendedEmail without an invite link shows no invite link or button', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async (payload) => {
+      messages.push(payload);
+    },
+  });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+  });
+
+  await emailService.sendTrialExtendedEmail(
+    {
+      to: 'trial-user@example.com',
+      name: 'Trial User',
+      accessExpiresAt: '2026-06-12T18:00:00Z',
+      extensionDays: 7,
+      inviteUrl: null,
+    },
+    SMTP_SETTINGS
+  );
+
+  assert.equal(messages.length, 1);
+  assert.doesNotMatch(messages[0].text, /invite link/i);
+  assert.doesNotMatch(messages[0].html, /Accept Plex Invite/);
+});

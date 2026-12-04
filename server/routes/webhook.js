@@ -12,8 +12,8 @@ const {
   markPlexRevoked,
   recordPayment,
   logEvent,
-  markInviteEmailSent,
   updateInvitePlexDetails,
+  updateInviteLink,
   setDonorAccessExpirationBySubscription,
   setDonorPreexistingAccess,
 } = require('../db');
@@ -26,6 +26,7 @@ const adminNotifications = require('../services/admin-notifications');
 const logger = require('../utils/logger');
 const { isInviteStale } = require('../utils/invite-stale');
 const { isComingFromPlex } = require('../utils/invite-email');
+const { deliverInviteEmail } = require('../utils/invite-delivery');
 const { mapPaypalSubscriptionStatus } = require('../utils/paypal');
 const {
   normalizeEmail,
@@ -987,6 +988,8 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
 
       if (shouldRecreateInvite || shouldResendEmail) {
         let recreatedInvite = invite;
+        // The new invitation, when one is created below; null otherwise.
+        let createdInvite = null;
         let reinviteAction = null;
         let reinviteReason = null;
 
@@ -1016,6 +1019,14 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
                 plexAccountId: donor.plexAccountId,
                 plexEmail: donor.plexEmail,
               });
+              createdInvite = inviteData;
+              // Plex invites carry no expiry; Silo's replace the old one.
+              if (inviteData.expiresAt !== undefined) {
+                recreatedInvite = updateInviteLink(recreatedInvite.id, {
+                  inviteUrl: recreatedInvite.inviteUrl,
+                  expiresAt: inviteData.expiresAt,
+                });
+              }
             } catch (err) {
               logger.warn('Failed to recreate Plex invite automatically', err.message);
             }
@@ -1040,27 +1051,32 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
         // immediately granted access and no invite URL is returned. Fall back to the
         // Plex web app URL so the notification email can still be sent.
         const autoEmailInviteUrl = recreatedInvite.inviteUrl || 'https://app.plex.tv/desktop#!/settings/manage-library-access';
-        try {
-          await emailService.sendInviteEmail({
-            // Notification email goes to billing/contact email by product behavior.
-            to: contactEmail,
-            username:
-              reinviteAction === 'recreate_invite'
-                ? plexInviteEmail
-                : recreatedInvite.recipientEmail || plexInviteEmail,
-            inviteUrl: autoEmailInviteUrl,
-            name: donor.name,
-            subscriptionId: donor.subscriptionId,
-            comingFromPlex: isComingFromPlex(donor),
-          });
-          recreatedInvite = markInviteEmailSent(recreatedInvite.id);
+        const delivery = await deliverInviteEmail({
+          inviteId: recreatedInvite.id,
+          providerId,
+          created: createdInvite,
+          sendOwnEmail: () =>
+            emailService.sendInviteEmail({
+              // Notification email goes to billing/contact email by product behavior.
+              to: contactEmail,
+              username:
+                reinviteAction === 'recreate_invite'
+                  ? plexInviteEmail
+                  : recreatedInvite.recipientEmail || plexInviteEmail,
+              inviteUrl: autoEmailInviteUrl,
+              name: donor.name,
+              subscriptionId: donor.subscriptionId,
+              comingFromPlex: isComingFromPlex(donor),
+            }),
+        });
+        if (delivery.deliveredBy === 'member_hub') {
           logEvent('invite.auto.email_sent', {
             donorId: donor.id,
             inviteId: recreatedInvite.id,
             source: 'payment-webhook',
           });
-        } catch (err) {
-          logger.warn('Automatic invite email failed', err.message);
+        } else if (delivery.error) {
+          logger.warn('Automatic invite email failed', delivery.error);
           if (
             reinviteAction === 'recreate_invite' &&
             recreatedInvite.plexInviteId &&
@@ -1094,24 +1110,30 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       }
       if (!invite.emailSentAt) {
         const existingEmailUrl = invite.inviteUrl || 'https://app.plex.tv/desktop#!/settings/manage-library-access';
-        try {
-          await emailService.sendInviteEmail({
-            // Notification email goes to billing/contact email by product behavior.
-            to: contactEmail,
-            username: invite.recipientEmail || plexInviteEmail,
-            inviteUrl: existingEmailUrl,
-            name: donor.name,
-            subscriptionId: donor.subscriptionId,
-            comingFromPlex: isComingFromPlex(donor),
-          });
-          invite = markInviteEmailSent(invite.id);
+        // No new invitation here, so Silo's delivery is unknown: we send.
+        const delivery = await deliverInviteEmail({
+          inviteId: invite.id,
+          providerId,
+          created: null,
+          sendOwnEmail: () =>
+            emailService.sendInviteEmail({
+              // Notification email goes to billing/contact email by product behavior.
+              to: contactEmail,
+              username: invite.recipientEmail || plexInviteEmail,
+              inviteUrl: existingEmailUrl,
+              name: donor.name,
+              subscriptionId: donor.subscriptionId,
+              comingFromPlex: isComingFromPlex(donor),
+            }),
+        });
+        if (delivery.deliveredBy === 'member_hub') {
           logEvent('invite.auto.email_sent', {
             donorId: donor.id,
             inviteId: invite.id,
             source: 'payment-webhook',
           });
-        } catch (err) {
-          logger.warn('Automatic invite email failed', err.message);
+        } else if (delivery.error) {
+          logger.warn('Automatic invite email failed', delivery.error);
         }
       } else {
         logEvent('invite.auto.skipped', {
@@ -1170,6 +1192,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       plexAccountId: donor.plexAccountId,
       plexEmail: donor.plexEmail,
       createdBy: 'system',
+      expiresAt: inviteData.expiresAt || null,
     });
 
     logEvent('invite.auto.generated', {
@@ -1188,24 +1211,29 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       return;
     }
 
-    try {
-      await emailService.sendInviteEmail({
-        // Notification email goes to billing/contact email by product behavior.
-        to: contactEmail,
-        username: plexInviteEmail,
-        inviteUrl: inviteRecord.inviteUrl,
-        name: donor.name,
-        subscriptionId: donor.subscriptionId,
-        comingFromPlex: isComingFromPlex(donor),
-      });
-      markInviteEmailSent(inviteRecord.id);
+    const delivery = await deliverInviteEmail({
+      inviteId: inviteRecord.id,
+      providerId,
+      created: inviteData,
+      sendOwnEmail: () =>
+        emailService.sendInviteEmail({
+          // Notification email goes to billing/contact email by product behavior.
+          to: contactEmail,
+          username: plexInviteEmail,
+          inviteUrl: inviteRecord.inviteUrl,
+          name: donor.name,
+          subscriptionId: donor.subscriptionId,
+          comingFromPlex: isComingFromPlex(donor),
+        }),
+    });
+    if (delivery.deliveredBy === 'member_hub') {
       logEvent('invite.auto.email_sent', {
         donorId: donor.id,
         inviteId: inviteRecord.id,
         source: 'payment-webhook',
       });
-    } catch (err) {
-      logger.warn('Automatic invite email failed', err.message);
+    } else if (delivery.error) {
+      logger.warn('Automatic invite email failed', delivery.error);
       if (inviteRecord.plexInviteId) {
         try {
           await plexService.cancelInvite(inviteRecord.plexInviteId);

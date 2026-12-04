@@ -27,6 +27,7 @@ const {
   logEvent,
   getRecentEvents,
   createInvite: createInviteRecord,
+  recordInviteDelivery,
   listSupportRequests,
   getSupportThreadById,
   markSupportRequestResolved,
@@ -50,6 +51,7 @@ const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
 const mediaMigration = require('../services/media-migration');
 const { emailInviteLink, isComingFromPlex } = require('../utils/invite-email');
+const { deliverInviteEmail } = require('../utils/invite-delivery');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
 const {
@@ -367,6 +369,20 @@ async function buildDonorListWithPlex() {
   return { donors: annotatedDonors, plexContext };
 }
 
+/**
+ * Emails a member their invite link for deliverInviteEmail, which records a
+ * thrown error as the delivery failure.
+ */
+async function sendInviteLinkOrThrow(donor, inviteRecord, serverLabel) {
+  if (!inviteRecord.inviteUrl) {
+    throw new Error(`${serverLabel} returned no invite link to email`);
+  }
+  const error = await emailInviteLink(donor, inviteRecord);
+  if (error) {
+    throw new Error(error);
+  }
+}
+
 async function createTrialExtensionInvite(donor) {
   if (!donor) {
     return { status: 'skipped', reason: 'missing_donor' };
@@ -413,6 +429,7 @@ async function createTrialExtensionInvite(donor) {
       plexEmail: inviteEmail,
       plexAccountId: donor.plexAccountId,
       createdBy: 'admin',
+      expiresAt: (plexInvite && plexInvite.expiresAt) || null,
     });
 
     logEvent('plex.invite.trial_extension_sent', {
@@ -429,7 +446,24 @@ async function createTrialExtensionInvite(donor) {
       plexInviteId: inviteRecord.plexInviteId,
     });
 
-    return { status: 'created', invite: inviteRecord };
+    // Plex and Silo (when it emailed the invite) deliver it themselves. Any
+    // other Silo invite is delivered by the trial-extended email, which the
+    // route sends and records (inviteDelivery 'trial_email').
+    const providerId = plexService.getProviderId();
+    if (
+      plexService.sendsOwnInviteEmail(providerId) ||
+      (plexInvite && (plexInvite.existingAccount || plexInvite.deliveryStatus === 'sent'))
+    ) {
+      const { deliveredBy } = await deliverInviteEmail({
+        inviteId: inviteRecord.id,
+        providerId,
+        created: plexInvite,
+        sendOwnEmail: null,
+      });
+      return { status: 'created', invite: inviteRecord, inviteDelivery: deliveredBy };
+    }
+
+    return { status: 'created', invite: inviteRecord, inviteDelivery: 'trial_email' };
   } catch (err) {
     if (err && err.plexAlreadyInvited) {
       logger.info('Plex indicated extended trial user already has a pending invite', {
@@ -1778,6 +1812,16 @@ router.post(
       inviteResult = await createTrialExtensionInvite(updated);
     }
 
+    // When Silo emailed the invite, the trial email leaves the link out so
+    // the member gets one invite link.
+    const siloEmailedInvite =
+      inviteResult &&
+      inviteResult.inviteDelivery === 'server' &&
+      !plexService.sendsOwnInviteEmail();
+    // The trial email is how Member Hub delivers this invite.
+    const trialEmailDeliversInvite =
+      inviteResult && inviteResult.inviteDelivery === 'trial_email';
+
     let emailResult = { sent: false, skipped: false, error: null };
     if (updated && updated.email) {
       try {
@@ -1787,6 +1831,7 @@ router.post(
           accessExpiresAt: updated.accessExpiresAt,
           extensionDays: days,
           inviteUrl:
+            !siloEmailedInvite &&
             inviteResult &&
             inviteResult.invite &&
             inviteResult.invite.inviteUrl
@@ -1794,6 +1839,9 @@ router.post(
               : null,
         });
         emailResult = { sent: true, skipped: false, error: null };
+        if (trialEmailDeliversInvite) {
+          recordInviteDelivery(inviteResult.invite.id, { deliveredBy: 'member_hub', markSent: true });
+        }
         logEvent('donor.trial.extended_email.sent', {
           donorId: donor.id,
           accessExpiresAt: updated && updated.accessExpiresAt,
@@ -1815,6 +1863,12 @@ router.post(
           donorId: donor.id,
           error: emailResult.error,
         });
+        if (trialEmailDeliversInvite) {
+          recordInviteDelivery(inviteResult.invite.id, {
+            deliveredBy: 'none',
+            error: emailResult.error,
+          });
+        }
       }
     } else {
       emailResult = {
@@ -2618,22 +2672,26 @@ router.post(
       recipientEmail: donor.email,
       plexEmail: donor.email,
       createdBy: 'admin',
+      expiresAt: (plexInvite && plexInvite.expiresAt) || null,
     });
 
-    let inviteEmailError = null;
-    if (
-      !plexService.sendsOwnInviteEmail() &&
-      !(plexInvite && plexInvite.existingAccount) &&
-      inviteRecord.inviteUrl
-    ) {
-      inviteEmailError = await emailInviteLink(donor, inviteRecord);
-      if (inviteEmailError) {
-        logger.warn(`Failed to email ${serverLabel} invite link`, {
-          donorId: donor.id,
-          error: inviteEmailError,
-        });
-      }
+    const delivery = await deliverInviteEmail({
+      inviteId: inviteRecord.id,
+      providerId: plexService.getProviderId(),
+      created: plexInvite,
+      sendOwnEmail: plexService.sendsOwnInviteEmail()
+        ? null
+        : () => sendInviteLinkOrThrow(donor, inviteRecord, serverLabel),
+    });
+    const inviteEmailError = delivery.error;
+    if (inviteEmailError) {
+      logger.warn(`Failed to email ${serverLabel} invite link`, {
+        donorId: donor.id,
+        error: inviteEmailError,
+      });
     }
+    const serverEmailedInvite =
+      delivery.deliveredBy === 'server' && !plexService.sendsOwnInviteEmail();
 
     logEvent('plex.invite.admin_sent', {
       donorId: donor.id,
@@ -2656,7 +2714,9 @@ router.post(
       donor: annotatedDonor,
       message: inviteEmailError
         ? `${serverLabel} invite created for ${donor.email}, but the email could not be sent: ${inviteEmailError}`
-        : `${serverLabel} invite created for ${donor.email}.`,
+        : serverEmailedInvite
+          ? `${serverLabel} emailed the invite to ${donor.email}.`
+          : `${serverLabel} invite created for ${donor.email}.`,
       plex: {
         configured: refreshedPlexContext.configured,
         error: refreshedPlexContext.error,

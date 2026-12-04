@@ -2775,3 +2775,122 @@ test('Silo invite for a member who already has a Silo account names Silo', async
   assert.equal(body.error, 'User already has Silo access.');
   assert.equal(created(), false);
 });
+
+async function createSiloInviteFromAdmin(t, deliveryStatus) {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const donor = createDonor({ email: 'new-silo@example.com', name: 'New Silo', status: 'active' });
+  stubModule(t, siloLibraryService, 'isConfigured', () => true);
+  stubModule(t, siloLibraryService, 'listUsers', async () => []);
+  stubModule(t, siloLibraryService, 'listLibraries', async () => []);
+  stubModule(t, siloLibraryService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, siloLibraryService, 'createInvite', async () => ({
+    inviteId: 'silo-invite:9',
+    inviteUrl: 'https://silo.example.com/invite#t',
+    status: 'pending',
+    deliveryStatus,
+    expiresAt: '2026-12-10T00:00:00.000Z',
+  }));
+  const emails = [];
+  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
+    emails.push(payload);
+  });
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/invite`, {
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  const stored = db.prepare('SELECT * FROM invites WHERE donor_id = ?').all(donor.id);
+  return { response, body: await response.json(), emails, stored };
+}
+
+test('Silo admin invite: Silo emailed it, Member Hub sends nothing', async (t) => {
+  const { response, body, emails, stored } = await createSiloInviteFromAdmin(t, 'sent');
+  assert.equal(response.status, 200);
+  assert.equal(emails.length, 0);
+  assert.match(body.message, /Silo emailed the invite/);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].email_delivered_by, 'server');
+  assert.equal(stored[0].expires_at, '2026-12-10T00:00:00.000Z');
+});
+
+test('Silo admin invite: Silo has no email, Member Hub sends it', async (t) => {
+  const { response, body, emails, stored } = await createSiloInviteFromAdmin(t, 'not_configured');
+  assert.equal(response.status, 200);
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].inviteUrl, 'https://silo.example.com/invite#t');
+  assert.equal(body.message, 'Silo invite created for new-silo@example.com.');
+  assert.equal(stored[0].email_delivered_by, 'member_hub');
+  assert.ok(stored[0].email_sent_at);
+});
+
+async function extendSiloTrial(t, deliveryStatus, { trialEmailFails = false } = {}) {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  stubModule(t, siloLibraryService, 'isConfigured', () => true);
+  stubModule(t, siloLibraryService, 'listUsers', async () => []);
+  stubModule(t, siloLibraryService, 'listLibraries', async () => []);
+  stubModule(t, siloLibraryService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, siloLibraryService, 'createInvite', async () => ({
+    inviteId: 'silo-invite:9',
+    inviteUrl: 'https://silo.example.com/invite#t',
+    status: 'pending',
+    deliveryStatus,
+    expiresAt: '2026-12-10T00:00:00.000Z',
+  }));
+  const inviteEmails = [];
+  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
+    inviteEmails.push(payload);
+  });
+  const trialEmails = [];
+  stubModule(t, emailService, 'sendTrialExtendedEmail', async (payload) => {
+    trialEmails.push(payload);
+    if (trialEmailFails) throw new Error('SMTP down');
+  });
+  const donor = createDonor({
+    email: 'silo-trial@example.com',
+    name: 'Silo Trial',
+    status: 'trial_expired',
+    accessExpiresAt: null,
+  });
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/extend-trial`, {
+    headers: { 'x-csrf-token': csrfToken },
+    body: { days: 2 },
+  });
+  const stored = db.prepare('SELECT * FROM invites WHERE donor_id = ?').all(donor.id);
+  return { response, body: await response.json(), inviteEmails, trialEmails, stored };
+}
+
+test('Silo trial extension: Silo emailed the invite, trial email carries no link', async (t) => {
+  const { response, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'sent');
+  assert.equal(response.status, 200);
+  assert.equal(inviteEmails.length, 0);
+  assert.equal(trialEmails.length, 1);
+  assert.equal(trialEmails[0].inviteUrl, null);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].email_delivered_by, 'server');
+  assert.ok(stored[0].email_sent_at);
+  assert.equal(stored[0].expires_at, '2026-12-10T00:00:00.000Z');
+});
+
+test('Silo trial extension: Silo has no email, the trial email delivers the link', async (t) => {
+  const { response, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'not_configured');
+  assert.equal(response.status, 200);
+  assert.equal(inviteEmails.length, 0);
+  assert.equal(trialEmails.length, 1);
+  assert.equal(trialEmails[0].inviteUrl, 'https://silo.example.com/invite#t');
+  assert.equal(stored[0].email_delivered_by, 'member_hub');
+  assert.ok(stored[0].email_sent_at);
+});
+
+test('Silo trial extension: trial email fails, the failure is recorded', async (t) => {
+  const { body, stored } = await extendSiloTrial(t, 'not_configured', { trialEmailFails: true });
+  assert.match(body.message, /Email could not be sent/);
+  assert.equal(stored[0].email_delivered_by, 'none');
+  assert.equal(stored[0].email_delivery_error, 'SMTP down');
+  assert.equal(stored[0].email_sent_at, null);
+});

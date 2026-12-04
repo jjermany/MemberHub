@@ -310,3 +310,32 @@ test('a move rejects a member list that is not a list', async (t) => {
   );
   assert.equal(settingsStore.getMediaServerSettings().provider, 'plex');
 });
+
+test('move to Silo skips our email when Silo sent it', async (t) => {
+  resetDatabase();
+  settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const member = createDonor({ email: 'moving@example.com', name: 'Moving', status: 'active' });
+  fakeServer(t, silo, {});
+  stub(t, silo, 'createInvite', async () => ({
+    inviteId: 'silo-invite:9',
+    inviteUrl: 'https://silo.example.com/invite#t',
+    status: 'pending',
+    deliveryStatus: 'sent',
+    expiresAt: '2026-12-10T00:00:00.000Z',
+  }));
+  const emails = [];
+  stub(t, emailService, 'sendInviteEmail', async (args) => {
+    emails.push(args);
+  });
+
+  const summary = await mediaMigration.runMove('silo');
+  assert.equal(summary.invited, 1);
+  assert.equal(summary.serverEmailed, 1);
+  assert.equal(summary.emailFailed, 0);
+  assert.equal(emails.length, 0);
+  const [record] = listInvitesForDonor(member.id);
+  assert.equal(record.emailDeliveredBy, 'server');
+  assert.equal(record.expiresAt, '2026-12-10T00:00:00.000Z');
+  assert.ok(record.emailSentAt);
+});

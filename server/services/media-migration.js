@@ -28,6 +28,7 @@ const logger = require('../utils/logger');
 const { hasAccessEntitlement } = require('../utils/donor-entitlements');
 const { annotateDonorWithPlex, loadPlexContext } = require('../utils/plex');
 const { emailInviteLink } = require('../utils/invite-email');
+const { deliverInviteEmail } = require('../utils/invite-delivery');
 const { listDonorsWithDetails, createInvite: createInviteRecord, logEvent } = require('../db');
 
 let moveInProgress = false;
@@ -138,7 +139,10 @@ function otherProvider(id) {
   return id === 'silo' ? 'plex' : 'silo';
 }
 
-/** Invites one member on the target. Returns 'invited' or 'reactivated'. */
+/**
+ * Invites one member on the target. `outcome` is 'invited' or 'reactivated';
+ * `serverEmailed` is true when the target emailed the invite itself (Silo).
+ */
 async function inviteDonor(donor, { id, label, provider }) {
   const sourceId = otherProvider(id);
   const mapped = memberLibraries.mapPicks(donor, sourceId, id);
@@ -165,7 +169,7 @@ async function inviteDonor(donor, { id, label, provider }) {
 
   if (created && created.existingAccount) {
     // Silo already had an account for this email; it was re-enabled if needed.
-    return { outcome: 'reactivated', emailError: null };
+    return { outcome: 'reactivated', emailError: null, serverEmailed: false };
   }
 
   const record = createInviteRecord({
@@ -179,13 +183,27 @@ async function inviteDonor(donor, { id, label, provider }) {
     recipientEmail: donor.email,
     plexEmail: donor.email,
     createdBy: 'admin',
+    expiresAt: (created && created.expiresAt) || null,
   });
 
-  const emailError =
-    !mediaServer.sendsOwnInviteEmail(id) && record.inviteUrl
-      ? await emailInviteLink(donor, record, { comingFromPlex: sourceId === 'plex' })
-      : null;
-  return { outcome: 'invited', emailError };
+  const { deliveredBy, error } = await deliverInviteEmail({
+    inviteId: record.id,
+    providerId: id,
+    created,
+    sendOwnEmail: mediaServer.sendsOwnInviteEmail(id)
+      ? null
+      : async () => {
+          if (!record.inviteUrl) {
+            throw new Error(`${label} returned no invite link to email`);
+          }
+          const emailError = await emailInviteLink(donor, record, {
+            comingFromPlex: sourceId === 'plex',
+          });
+          if (emailError) throw new Error(emailError);
+        },
+  });
+  const serverEmailed = deliveredBy === 'server' && !mediaServer.sendsOwnInviteEmail(id);
+  return { outcome: 'invited', emailError: error, serverEmailed };
 }
 
 function parseDonorIds(donorIds) {
@@ -225,14 +243,16 @@ async function runMove(target, { donorIds } = {}) {
 
     let invited = 0;
     let reactivated = 0;
+    let serverEmailed = 0;
     const failures = [];
     const emailFailures = [];
     for (const donor of toInvite) {
       try {
         // eslint-disable-next-line no-await-in-loop
-        const { outcome, emailError } = await inviteDonor(donor, planned);
+        const { outcome, emailError, serverEmailed: emailedByServer } = await inviteDonor(donor, planned);
         if (outcome === 'reactivated') reactivated += 1;
         else invited += 1;
+        if (emailedByServer) serverEmailed += 1;
         if (emailError) {
           emailFailures.push({ donorId: donor.id, email: donor.email, error: emailError });
         }
@@ -258,6 +278,7 @@ async function runMove(target, { donorIds } = {}) {
       skipped,
       failed: failures.length,
       emailFailed: emailFailures.length,
+      serverEmailed,
     };
     logEvent('media_server.members_moved', totals);
     logger.info(`Moved members to ${label}`, totals);

@@ -7117,10 +7117,13 @@
 
       function describeMoveSummary(summary) {
         const { label } = summary;
-        const delivery =
-          summary.target === 'silo'
-            ? `Member Hub emailed each one their ${label} link.`
-            : `${label} emails each one an invite to accept.`;
+        const serverEmailed = summary.serverEmailed || 0;
+        let delivery = `${label} emails each one an invite to accept.`;
+        if (summary.target === 'silo') {
+          if (!serverEmailed) delivery = `Member Hub emailed each one their ${label} link.`;
+          else if (serverEmailed >= summary.invited) delivery = `${label} emailed each one their invite.`;
+          else delivery = `${label} emailed ${serverEmailed} of them their invite; Member Hub emailed the rest their link.`;
+        }
         return [
           ...countLines([
             [summary.invited, `${plural(summary.invited, 'member')} invited. ${delivery}`],

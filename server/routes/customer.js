@@ -26,7 +26,6 @@ const {
   updateDonorPlexIdentity,
   clearDonorPlexIdentity,
   updateInvitePlexDetails,
-  markInviteEmailSent,
   revokeInvite,
   setDonorPreexistingAccess,
   getDonorEmailVerificationToken,
@@ -52,6 +51,7 @@ const settingsStore = require('../state/settings');
 const { getBranding } = require('../utils/branding');
 const { buildSiloWelcome } = require('../utils/silo-welcome');
 const { isComingFromPlex } = require('../utils/invite-email');
+const { deliverInviteEmail } = require('../utils/invite-delivery');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
@@ -827,24 +827,29 @@ async function ensureCourtesyPlexAccess(donor) {
     plexAccountId: donor.plexAccountId,
     plexEmail: donor.plexEmail,
     createdBy: 'system',
+    expiresAt: inviteData.expiresAt || null,
   });
   const inviteUrl =
     invite.inviteUrl ||
     'https://app.plex.tv/desktop#!/settings/manage-library-access';
-  try {
-    await emailService.sendInviteEmail({
-      to: donor.email,
-      username: plexEmail,
-      inviteUrl,
-      name: donor.name,
-      subscriptionId: donor.subscriptionId,
-      comingFromPlex: isComingFromPlex(donor),
-    });
-    markInviteEmailSent(invite.id);
-  } catch (err) {
+  const { error: emailError } = await deliverInviteEmail({
+    inviteId: invite.id,
+    providerId,
+    created: inviteData,
+    sendOwnEmail: () =>
+      emailService.sendInviteEmail({
+        to: donor.email,
+        username: plexEmail,
+        inviteUrl,
+        name: donor.name,
+        subscriptionId: donor.subscriptionId,
+        comingFromPlex: isComingFromPlex(donor),
+      }),
+  });
+  if (emailError) {
     logger.warn('Courtesy Plex access was granted but its email could not be sent', {
       donorId: donor.id,
-      error: err && err.message,
+      error: emailError,
     });
   }
   logEvent('invite.courtesy.generated', {
@@ -2780,6 +2785,7 @@ router.post(
               plexAccountId: trialDonor.plexAccountId,
               plexEmail: trialDonor.plexEmail,
               createdBy: 'system',
+              expiresAt: inviteData.expiresAt || null,
             });
 
             logEvent('invite.trial.generated', {
@@ -2806,8 +2812,12 @@ router.post(
               });
             }
 
-            try {
-                await emailService.sendInviteEmail({
+            const delivery = await deliverInviteEmail({
+              inviteId: inviteRecord.id,
+              providerId: plexService.getProviderId(),
+              created: inviteData,
+              sendOwnEmail: () =>
+                emailService.sendInviteEmail({
                   // Notification email goes to billing/contact email by product behavior.
                   to: trialNotificationEmail,
                   username: trialPlexInviteEmail,
@@ -2815,33 +2825,34 @@ router.post(
                   name: trialDonor.name,
                   subscriptionId: trialDonor.subscriptionId,
                   comingFromPlex: isComingFromPlex(trialDonor),
-                });
-                markInviteEmailSent(inviteRecord.id);
-                logEvent('invite.trial.email_sent', {
-                  donorId: trialDonor.id,
-                  inviteId: inviteRecord.id,
-                });
-            } catch (err) {
-                logger.error('Failed to send trial invite email', err.message);
-                inviteError = 'Trial started but failed to send invite email. Check your email or contact support.';
-                logEvent('invite.trial.failed', {
-                  donorId: trialDonor.id,
-                  reason: 'invite_email_failed',
-                  inviteId: inviteRecord.id,
-                  ...inviteEmailDiagnostics,
-                });
-                if (inviteRecord.plexInviteId && inviteRecord.inviteUrl) {
-                  try {
-                    await plexService.cancelInvite(inviteRecord.plexInviteId);
-                  } catch (cancelErr) {
-                    logger.warn('Failed to cancel Plex invite after email failure', cancelErr.message);
-                  }
-                }
+                }),
+            });
+            if (delivery.deliveredBy === 'member_hub') {
+              logEvent('invite.trial.email_sent', {
+                donorId: trialDonor.id,
+                inviteId: inviteRecord.id,
+              });
+            } else if (delivery.error) {
+              logger.error('Failed to send trial invite email', delivery.error);
+              inviteError = 'Trial started but failed to send invite email. Check your email or contact support.';
+              logEvent('invite.trial.failed', {
+                donorId: trialDonor.id,
+                reason: 'invite_email_failed',
+                inviteId: inviteRecord.id,
+                ...inviteEmailDiagnostics,
+              });
+              if (inviteRecord.plexInviteId && inviteRecord.inviteUrl) {
                 try {
-                  revokeInvite(inviteRecord.id);
-                } catch (revokeErr) {
-                  logger.warn('Failed to revoke invite record after email failure', revokeErr.message);
+                  await plexService.cancelInvite(inviteRecord.plexInviteId);
+                } catch (cancelErr) {
+                  logger.warn('Failed to cancel Plex invite after email failure', cancelErr.message);
                 }
+              }
+              try {
+                revokeInvite(inviteRecord.id);
+              } catch (revokeErr) {
+                logger.warn('Failed to revoke invite record after email failure', revokeErr.message);
+              }
             }
           } catch (err) {
             logger.error('Failed to create automatic trial invite', err.message);

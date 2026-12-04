@@ -1553,3 +1553,51 @@ test('the Silo portal card ignores the address on an old Plex invite', async (t)
     assert.equal(body.siloWelcome.signIn.details[1].value, 'bound@example.com (your email)');
   });
 });
+
+test('courtesy Silo invite skips our email when Silo sent it', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  const siloService = require('../services/silo');
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const stubs = {
+    isConfigured: () => true,
+    listLibraries: async () => [],
+    getCurrentPlexShares: async () => ({ success: true, shares: [] }),
+    createInvite: async () => ({
+      inviteId: 'silo-invite:9',
+      inviteUrl: 'https://silo.example.com/invite#t',
+      status: 'pending',
+      deliveryStatus: 'sent',
+      expiresAt: '2026-12-10T00:00:00.000Z',
+    }),
+    cancelInvite: async () => {
+      throw new Error('should not cancel');
+    },
+  };
+  Object.entries(stubs).forEach(([key, value]) => {
+    const original = siloService[key];
+    siloService[key] = value;
+    t.after(() => {
+      siloService[key] = original;
+    });
+  });
+  const emails = [];
+  const originalSend = emailService.sendInviteEmail;
+  emailService.sendInviteEmail = async (payload) => {
+    emails.push(payload);
+  };
+  t.after(() => {
+    emailService.sendInviteEmail = originalSend;
+  });
+  const donor = createDonor({ email: 'courtesy-silo@example.com', name: 'C', status: 'active' });
+  db.prepare('UPDATE donors SET courtesy_access = 1 WHERE id = ?').run(donor.id);
+
+  const invite = await customerRouter.ensureCourtesyPlexAccess(getDonorById(donor.id));
+  assert.ok(invite);
+  assert.equal(emails.length, 0);
+  const stored = db.prepare('SELECT * FROM invites WHERE id = ?').get(invite.id);
+  assert.equal(stored.email_delivered_by, 'server');
+  assert.equal(stored.expires_at, '2026-12-10T00:00:00.000Z');
+  assert.ok(stored.email_sent_at);
+});

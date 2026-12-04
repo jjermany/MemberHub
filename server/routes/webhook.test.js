@@ -1127,3 +1127,108 @@ test('a paying member already on the server is not held back for libraries', { c
   assert.ok(reasons.includes('already_on_server'), reasons.join(','));
   assert.ok(!reasons.includes('libraries_not_chosen'));
 });
+
+async function postPaymentEvent(subscriptionId, paymentId) {
+  const app = express();
+  app.use('/', webhookRouter);
+  const server = await startServer(app);
+  try {
+    const response = await fetch(`${server.origin}/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: `WH-${paymentId}`,
+        event_type: 'PAYMENT.CAPTURE.COMPLETED',
+        resource: {
+          id: paymentId,
+          status: 'COMPLETED',
+          amount: { value: '10.00', currency_code: 'USD' },
+          supplementary_data: { related_ids: { subscription_id: subscriptionId } },
+        },
+      }),
+    });
+    assert.equal(response.status, 200);
+  } finally {
+    await server.close();
+  }
+}
+
+test('payment creates a Silo invite Silo already emailed: no email, no cancel, and a later webhook does not email it', { concurrency: false }, async (t) => {
+  resetDatabase();
+  const siloService = require('../services/silo');
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+
+  // Silo lists the invitation as pending once it exists.
+  let pendingEmail = null;
+  let createCalls = 0;
+  let cancelCalls = 0;
+  const stubs = {
+    isConfigured: () => true,
+    listUsers: async () => [],
+    listLibraries: async () => [],
+    getCurrentPlexShares: async () => ({
+      success: true,
+      shares: pendingEmail
+        ? [{ id: 'invitation:9', emails: [pendingEmail], userIds: [], status: 'pending', pending: true }]
+        : [],
+    }),
+    createInvite: async ({ email }) => {
+      createCalls += 1;
+      pendingEmail = email;
+      return {
+        inviteId: 'silo-invite:9',
+        inviteUrl: 'https://silo.example.com/invite#t',
+        status: 'pending',
+        deliveryStatus: 'sent',
+        expiresAt: '2026-12-10T00:00:00.000Z',
+      };
+    },
+    cancelInvite: async () => {
+      cancelCalls += 1;
+      return { success: true };
+    },
+  };
+  Object.entries(stubs).forEach(([key, value]) => {
+    const original = siloService[key];
+    siloService[key] = value;
+    t.after(() => {
+      siloService[key] = original;
+    });
+  });
+  const originalVerify = paypalService.verifyWebhookSignature;
+  paypalService.verifyWebhookSignature = async () => ({ verified: true });
+  const emails = [];
+  const originalSend = emailService.sendInviteEmail;
+  emailService.sendInviteEmail = async (payload) => {
+    emails.push(payload);
+  };
+  t.after(() => {
+    paypalService.verifyWebhookSignature = originalVerify;
+    emailService.sendInviteEmail = originalSend;
+  });
+
+  const donor = createDonor({
+    email: 'silo-payer@example.com',
+    name: 'Silo Payer',
+    subscriptionId: 'I-SILO-SENT',
+    status: 'active',
+  });
+
+  await postPaymentEvent('I-SILO-SENT', 'PAY-SILO-1');
+
+  assert.equal(createCalls, 1);
+  assert.equal(emails.length, 0);
+  assert.equal(cancelCalls, 0);
+  const [stored] = db.prepare('SELECT * FROM invites WHERE donor_id = ?').all(donor.id);
+  assert.equal(stored.email_delivered_by, 'server');
+  assert.equal(stored.expires_at, '2026-12-10T00:00:00.000Z');
+  assert.ok(stored.email_sent_at, 'marked sent so a later webhook does not email it');
+  assert.equal(stored.revoked_at, null);
+
+  await postPaymentEvent('I-SILO-SENT', 'PAY-SILO-2');
+
+  assert.equal(createCalls, 1);
+  assert.equal(emails.length, 0);
+  assert.equal(cancelCalls, 0);
+});
