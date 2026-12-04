@@ -1232,3 +1232,117 @@ test('payment creates a Silo invite Silo already emailed: no email, no cancel, a
   assert.equal(emails.length, 0);
   assert.equal(cancelCalls, 0);
 });
+
+function stubSiloForWebhook(t, overrides) {
+  const siloService = require('../services/silo');
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const stubs = {
+    isConfigured: () => true,
+    listUsers: async () => [],
+    listLibraries: async () => [],
+    getCurrentPlexShares: async () => ({ success: true, shares: [] }),
+    cancelInvite: async () => ({ success: true }),
+    ...overrides,
+  };
+  Object.entries(stubs).forEach(([key, value]) => {
+    const original = siloService[key];
+    siloService[key] = value;
+    t.after(() => {
+      siloService[key] = original;
+    });
+  });
+  const originalVerify = paypalService.verifyWebhookSignature;
+  paypalService.verifyWebhookSignature = async () => ({ verified: true });
+  const emails = [];
+  const originalSend = emailService.sendInviteEmail;
+  emailService.sendInviteEmail = async (payload) => {
+    emails.push(payload);
+  };
+  t.after(() => {
+    paypalService.verifyWebhookSignature = originalVerify;
+    emailService.sendInviteEmail = originalSend;
+  });
+  return emails;
+}
+
+function seedSentSiloInvite(subscriptionId, extra = {}) {
+  const { recordInviteDelivery } = require('../db');
+  const donor = createDonor({
+    email: `${subscriptionId.toLowerCase()}@example.com`,
+    name: 'Silo Member',
+    subscriptionId,
+    status: 'active',
+  });
+  const invite = createInvite({
+    donorId: donor.id,
+    inviteId: 'silo-invite:41',
+    inviteUrl: 'https://silo.example.com/invite#OLD',
+    recipientEmail: donor.email,
+    ...extra,
+  });
+  recordInviteDelivery(invite.id, { deliveredBy: 'member_hub', markSent: true });
+  return { donor, invite };
+}
+
+test('payment for a member whose Silo invite expired re-issues it and never emails the stored link', { concurrency: false }, async (t) => {
+  resetDatabase();
+  let createCalls = 0;
+  const emails = stubSiloForWebhook(t, {
+    getInvitation: async () => ({ status: 'expired', expiresAt: null, email: '' }),
+    createInvite: async () => {
+      createCalls += 1;
+      return {
+        inviteId: 'silo-invite:42',
+        inviteUrl: 'https://silo.example.com/invite#NEW',
+        status: 'pending',
+        hasClaimLink: true,
+        deliveryStatus: 'not_configured',
+        expiresAt: '2026-12-20T00:00:00.000Z',
+      };
+    },
+  });
+  const { donor } = seedSentSiloInvite('I-SILO-EXPIRED');
+
+  await postPaymentEvent('I-SILO-EXPIRED', 'PAY-SILO-EXP-1');
+
+  assert.equal(createCalls, 1);
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].inviteUrl, 'https://silo.example.com/invite#NEW');
+  assert.ok(emails.every((email) => !String(email.inviteUrl).includes('#OLD')));
+  const invites = db.prepare('SELECT * FROM invites WHERE donor_id = ? ORDER BY id').all(donor.id);
+  assert.ok(invites[0].revoked_at, 'the dead invite is revoked');
+  assert.equal(invites[1].plex_invite_id, 'silo-invite:42');
+  const event = getRecentEvents(30).find((entry) => entry.eventType === 'invite.auto.resent');
+  assert.ok(event, 'logs the resend outcome');
+  assert.equal(JSON.parse(event.payload).outcome, 'reissued');
+});
+
+test('payment for a stale Silo invite never emails the stored link when Silo cannot be reached', { concurrency: false }, async (t) => {
+  resetDatabase();
+  const previousStale = process.env.PLEX_INVITE_STALE_DAYS;
+  process.env.PLEX_INVITE_STALE_DAYS = '1';
+  t.after(() => {
+    if (previousStale === undefined) delete process.env.PLEX_INVITE_STALE_DAYS;
+    else process.env.PLEX_INVITE_STALE_DAYS = previousStale;
+  });
+  let createCalls = 0;
+  const emails = stubSiloForWebhook(t, {
+    getInvitation: async () => {
+      throw new Error('Silo is down');
+    },
+    createInvite: async () => {
+      createCalls += 1;
+      throw new Error('Silo is down');
+    },
+  });
+  seedSentSiloInvite('I-SILO-STALE', { invitedAt: '2020-01-01T00:00:00.000Z' });
+
+  await postPaymentEvent('I-SILO-STALE', 'PAY-SILO-STALE-1');
+
+  assert.equal(createCalls, 0);
+  assert.equal(emails.length, 0);
+  const event = getRecentEvents(30).find((entry) => entry.eventType === 'invite.auto.resent');
+  assert.ok(event, 'logs the resend outcome');
+  assert.equal(JSON.parse(event.payload).outcome, 'unreachable');
+});

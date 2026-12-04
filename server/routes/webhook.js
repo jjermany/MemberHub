@@ -27,6 +27,7 @@ const logger = require('../utils/logger');
 const { isInviteStale } = require('../utils/invite-stale');
 const { isComingFromPlex } = require('../utils/invite-email');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
+const { resendSiloInvite } = require('../services/invite-resend');
 const { mapPaypalSubscriptionStatus } = require('../utils/paypal');
 const {
   normalizeEmail,
@@ -985,6 +986,26 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       const shouldRecreateInvite = inviteIsStale || inviteMissingUrl;
       const shouldResendEmail =
         Boolean(invite.emailSentAt) && !inviteIsStale && !inviteMissingUrl;
+
+      // Silo shows neither an account nor a pending invitation, so the stored
+      // link is dead. Ask Silo what happened to the invitation and resend or
+      // re-issue it with a fresh link rather than emailing the old one.
+      if (
+        (shouldRecreateInvite || shouldResendEmail) &&
+        providerId === 'silo' &&
+        siloProvider.isSiloInviteId(String(invite.plexInviteId || ''))
+      ) {
+        const resend = await resendSiloInvite(donor, { actor: 'member' });
+        logEvent('invite.auto.resent', {
+          donorId: donor.id,
+          inviteId: invite.id,
+          outcome: resend.outcome,
+          deliveredBy: resend.deliveredBy,
+          error: resend.error || null,
+          source: 'payment-webhook',
+        });
+        return;
+      }
 
       if (shouldRecreateInvite || shouldResendEmail) {
         let recreatedInvite = invite;
