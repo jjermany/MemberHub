@@ -1,0 +1,906 @@
+/*
+ * Admin workspace: desktop layout pass (December 2026).
+ *
+ * Loaded after ui.css. Every rule is scoped to the admin shell, and the
+ * layout changes only apply at the widths where the sidebar is shown
+ * (above 900px), so the mobile layout keeps its existing behaviour.
+ */
+
+:root[data-ui-shell='admin'] {
+  --workspace-gutter: 40px;
+  --workspace-bar-height: 60px;
+}
+
+@media (max-width: 1180px) {
+  :root[data-ui-shell='admin'] { --workspace-gutter: 24px; }
+}
+
+@media (max-width: 900px) {
+  :root[data-ui-shell='admin'] { --workspace-gutter: 20px; }
+}
+
+/* ---------------------------------------------------------------------------
+ * 1. Workspace header: one sticky bar holding the workspace name, the theme
+ *    toggle and Log out, so the controls line up and never float on their own.
+ * ------------------------------------------------------------------------ */
+
+:root[data-ui-shell='admin'] #theme-toggle.in-header {
+  position: static;
+  inset: auto;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+
+:root[data-ui-shell='admin'] .header-actions:has(#theme-toggle.in-header) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 0;
+}
+
+@media (min-width: 901px) {
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) .container {
+    max-width: none;
+    padding-top: 0;
+    padding-right: var(--workspace-gutter);
+    padding-left: calc(var(--ui-rail-width) + var(--workspace-gutter));
+  }
+
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header,
+  :root[data-ui-shell='admin'][data-theme='dark'] body:has(#dashboard:not(.hidden)) header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--workspace-bar-height);
+    margin: 0 calc(var(--workspace-gutter) * -1) 28px;
+    padding: 10px var(--workspace-gutter);
+    border-bottom: 1px solid var(--color-border);
+    background: color-mix(in srgb, var(--color-page) 86%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  }
+
+  /* The sidebar already carries the brand, so the bar shows the workspace
+     name as a quiet label instead of a second large page heading. */
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header h1 {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--color-text-muted);
+  }
+
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header .page-kicker,
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) header .page-subtitle {
+    display: none;
+  }
+
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) #logout-button {
+    min-height: 36px;
+    padding: 7px 14px;
+    font-size: 0.8rem;
+  }
+
+  :root[data-ui-shell='admin'] body:has(#dashboard:not(.hidden)) #theme-toggle.in-header {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+
+  /* Anything scrolled to (section links, setup checklist links) clears the bar. */
+  :root[data-ui-shell='admin'] #dashboard :is(.settings-form, .panel, #admin-two-factor-form) {
+    scroll-margin-top: calc(var(--workspace-bar-height) + 20px);
+  }
+
+  /* Sticky elements below the bar start under it, not behind it. */
+  :root[data-ui-shell='admin'] .donor-detail-modal[data-mode='inline'] {
+    top: calc(var(--workspace-bar-height) + 16px);
+  }
+}
+
+/* Shared: form status lines take no room until they have something to say,
+   which removes the dead band above every row of form buttons. */
+:root[data-ui-shell='admin'] .settings-form .form-status:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+:root[data-ui-shell='admin'] .settings-form .form-actions {
+  margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. Overview: setup leads while it is incomplete, rows read as clickable.
+ * ------------------------------------------------------------------------ */
+
+:root[data-ui-shell='admin'] #dashboard-view-overview:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+:root[data-ui-shell='admin'] #dashboard-view-overview > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+:root[data-ui-shell='admin'] #admin-setup-checklist[data-complete='false'] {
+  order: -1;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--color-warning) 8%, transparent), transparent 55%),
+    var(--color-surface);
+  padding: 18px 22px;
+}
+
+/* Keep the page heading above the checklist. */
+:root[data-ui-shell='admin'] #dashboard-view-overview > .overview-heading {
+  order: -2;
+}
+
+:root[data-ui-shell='admin'] #admin-setup-checklist[data-complete='false'] .setup-checklist-header h2 {
+  font-size: 1rem;
+}
+
+:root[data-ui-shell='admin'] #admin-setup-checklist[data-complete='false'] .setup-checklist-grid {
+  margin-top: 16px;
+}
+
+:root[data-ui-shell='admin'] #admin-setup-checklist .setup-checklist-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+:root[data-ui-shell='admin'] #admin-setup-checklist .setup-checklist-item .status-pill {
+  white-space: nowrap;
+}
+
+:root[data-ui-shell='admin'] #admin-setup-checklist .system-health-actions {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+@media (min-width: 1180px) {
+  :root[data-ui-shell='admin'] #admin-setup-checklist .setup-checklist-grid:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+:root[data-ui-shell='admin'] .overview-item {
+  position: relative;
+  padding-right: 34px;
+}
+
+:root[data-ui-shell='admin'] .overview-item::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid var(--color-text-soft);
+  border-right: 2px solid var(--color-text-soft);
+  transform: translateY(-50%) rotate(45deg);
+  transition: border-color var(--duration-normal, 160ms) ease, right var(--duration-normal, 160ms) ease;
+}
+
+:root[data-ui-shell='admin'] .overview-item:hover::after,
+:root[data-ui-shell='admin'] .overview-item:focus-visible::after {
+  right: 9px;
+  border-color: var(--color-accent);
+}
+
+/* An empty queue should not stretch to match a full one. */
+:root[data-ui-shell='admin'] .overview-queues {
+  align-items: start;
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. Subscribers: a real table on desktop, one toolbar row, page options in
+ *    the footer, and the configuration notice as a proper callout.
+ * ------------------------------------------------------------------------ */
+
+:root[data-ui-shell='admin'] #plex-status-note:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border));
+  border-radius: 12px;
+  background: var(--color-warning-soft, var(--color-surface-subtle));
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 550;
+}
+
+:root[data-ui-shell='admin'][data-theme='dark'] #plex-status-note:not([hidden]) {
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface));
+}
+
+:root[data-ui-shell='admin'] #plex-status-note[data-state='error']:not([hidden]) {
+  border-color: color-mix(in srgb, var(--color-danger) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface));
+}
+
+:root[data-ui-shell='admin'] #plex-status-note button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+
+:root[data-ui-shell='admin'] .subscriber-col-wide {
+  display: none;
+}
+
+/* The review bar now lives inside the search toolbar. */
+:root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-review-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+:root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-review-bar label {
+  display: inline;
+  width: auto;
+}
+
+:root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-review-bar select {
+  width: auto;
+  min-width: 190px;
+  flex: 0 1 auto;
+}
+
+:root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-review-bar button {
+  width: auto;
+}
+
+/* The page-size disclosure now sits under the pager. */
+:root[data-ui-shell='admin'] .subscriber-page-options {
+  border-top: 1px solid var(--color-border);
+}
+
+:root[data-ui-shell='admin'] .subscriber-page-options > summary {
+  padding: 10px 20px;
+  font-size: 0.75rem;
+  color: var(--color-text-soft);
+  cursor: pointer;
+}
+
+@media (min-width: 1181px) {
+  /* Search, review focus, filters and reset share one row. */
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar,
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar:not(:has(details[open])) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--color-border);
+    border-bottom: 0;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-search-field {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-review-bar {
+    flex-wrap: nowrap;
+    order: 1;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-filter-options {
+    order: 2;
+    align-self: flex-end;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-filter-options[open] {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-list-toolbar .subscriber-filter-options > summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 42px;
+    padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-surface);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-review-bar select,
+  :root[data-ui-shell='admin'] .subscriber-review-bar button {
+    min-height: 42px;
+  }
+
+  :root[data-ui-shell='admin'] .subscriber-review-bar label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  :root[data-ui-shell='admin'] #subscriber-review-summary {
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 1280px) {
+  /*
+   * Nothing selected: the list takes the full width as a table and the
+   * placeholder is hidden. A selection (JS adds .has-detail) brings back the
+   * split view, with the list as compact two-line rows.
+   */
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-detail-placeholder {
+    display: none;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout.has-detail {
+    grid-template-columns: minmax(340px, 0.9fr) minmax(0, 1.1fr);
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-shell {
+    border: 1px solid var(--color-border);
+  }
+
+  /* The viewport-height budget is for the split view; a table alone should
+     be as tall as its rows. */
+  :root[data-ui-shell='admin'] .donors-layout.fits-viewport:not(.has-detail) {
+    height: auto;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout.fits-viewport:not(.has-detail) .subscriber-list-shell {
+    height: auto;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout.fits-viewport:not(.has-detail) .subscriber-list-shell .donors-list {
+    flex: none;
+    overflow-y: visible;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-header,
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-shell .donor-card {
+    display: grid;
+    grid-template-columns:
+      minmax(220px, 2.2fr)
+      minmax(130px, 1.1fr)
+      minmax(100px, 0.8fr)
+      minmax(140px, 1fr)
+      minmax(130px, 0.9fr)
+      20px;
+    grid-template-areas: none;
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 2px;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-header {
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--color-border);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-header .subscriber-col-wide {
+    display: block;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-header > span:last-child {
+    grid-column: 5 / 7;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-shell .donor-card {
+    min-height: 0;
+    padding: 11px 20px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  /* Flatten the info block so its parts can sit in their own columns. */
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .subscriber-list-shell .donor-card-info {
+    display: contents;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-name {
+    grid-column: 1;
+    grid-row: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-email {
+    grid-column: 1;
+    grid-row: 2;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-review {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-meta {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    display: grid;
+    gap: 2px;
+    margin: 0;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-status {
+    grid-column: 4;
+    grid-row: 1 / 3;
+    justify-self: start;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-updated {
+    grid-column: 5;
+    grid-row: 1 / 3;
+    justify-self: start;
+    text-align: left;
+    font-size: 0.75rem;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout:not(.has-detail) .donor-card-open {
+    grid-column: 6;
+    grid-row: 1 / 3;
+  }
+
+  /* With the detail pane open: tighter two-line rows. */
+  :root[data-ui-shell='admin'] .donors-layout.has-detail .subscriber-list-shell .donor-card {
+    padding: 12px 16px;
+    gap: 4px 12px;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout .subscriber-pagination:not(.subscriber-pagination-top) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  :root[data-ui-shell='admin'] .donors-layout .subscriber-pagination:not(.subscriber-pagination-top) .subscriber-pagination-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* Unavailable actions in subscriber details say why they are off. */
+:root[data-ui-shell='admin'] .donor-action-notes {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 10px 12px 0;
+  border-top: 1px dashed var(--color-border);
+  list-style: none;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+:root[data-ui-shell='admin'] .donor-action-notes strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. Integrations: sticky section index, flatter cards, Save as the primary
+ *    action and Test as the secondary one.
+ * ------------------------------------------------------------------------ */
+
+:root[data-ui-shell='admin'] button.service-summary-card {
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 16px 18px;
+  align-content: start;
+  justify-items: start;
+  text-align: left;
+  font: inherit;
+  color: var(--color-text);
+  white-space: normal;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color var(--duration-normal, 160ms) ease, background-color var(--duration-normal, 160ms) ease;
+}
+
+:root[data-ui-shell='admin'] button.service-summary-card:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+:root[data-ui-shell='admin'] button.service-summary-card strong {
+  font-weight: 650;
+}
+
+/* Test buttons were tinted blue and read as the main action. They are
+   ordinary secondary buttons now; Save carries the primary style. */
+:root[data-ui-shell='admin'] .settings-form button.secondary:is(
+    [data-action='test'],
+    [data-action='test-ups'],
+    [data-action='test-ups-shutdown'],
+    [data-announcement-email-send]
+  ) {
+  background: var(--secondary-button-background);
+  color: var(--button-secondary-color);
+  border-color: var(--secondary-button-border);
+}
+
+:root[data-ui-shell='admin'] .settings-form button.secondary:is(
+    [data-action='test'],
+    [data-action='test-ups'],
+    [data-action='test-ups-shutdown'],
+    [data-announcement-email-send]
+  ):hover:not(:disabled) {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+/* A form's own Save is solid; more than one test button sit together after it. */
+:root[data-ui-shell='admin'] .settings-form .form-actions {
+  flex-wrap: wrap;
+}
+
+:root[data-ui-shell='admin'] .integration-index {
+  display: none;
+}
+
+/* Checkbox-in-a-field (SMTP "Use TLS") reads as one inline control. */
+:root[data-ui-shell='admin'] #integration-smtp label:has(> input[type='checkbox']) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  align-self: end;
+  gap: 10px;
+  min-height: 46px;
+  font-weight: 600;
+}
+
+:root[data-ui-shell='admin'] #integration-smtp label:has(> input[type='checkbox']) input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+@media (min-width: 901px) {
+  /* One container level instead of three: the page panel goes transparent and
+     each settings section is the card. */
+  :root[data-ui-shell='admin'] #settings-panel,
+  :root[data-ui-shell='admin'] #notification-settings-panel,
+  :root[data-ui-shell='admin'] #announcement-settings-panel,
+  :root[data-ui-shell='admin'] #admin-account-panel {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-ui-shell='admin'] #settings-panel > h2,
+  :root[data-ui-shell='admin'] #notification-settings-panel > h2,
+  :root[data-ui-shell='admin'] #announcement-settings-panel > h2,
+  :root[data-ui-shell='admin'] #admin-account-panel > h2 {
+    margin: 0 0 4px;
+    font-size: 1.6rem;
+    letter-spacing: -0.035em;
+  }
+
+  :root[data-ui-shell='admin'] #announcement-settings-panel {
+    margin-top: 0;
+  }
+
+  :root[data-ui-shell='admin'] #dashboard-view-notifications:not([hidden]) {
+    display: grid;
+    gap: 40px;
+  }
+
+  :root[data-ui-shell='admin'] :is(#settings-panel, #notification-settings-panel, #announcement-settings-panel, #admin-account-panel) .settings-form {
+    padding: 24px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  :root[data-ui-shell='admin'] .settings-form h3 {
+    font-size: 1.05rem;
+    letter-spacing: -0.02em;
+  }
+}
+
+@media (min-width: 1180px) {
+  :root[data-ui-shell='admin'] .integration-layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+
+  :root[data-ui-shell='admin'] .integration-sections {
+    display: grid;
+    gap: 20px;
+    max-width: 1080px;
+  }
+
+  :root[data-ui-shell='admin'] .integration-sections > .settings-form {
+    margin: 0;
+  }
+
+  /* The index shows the same status, so the summary cards are not needed. */
+  :root[data-ui-shell='admin'] #settings-panel .service-summary-grid {
+    display: none;
+  }
+
+  :root[data-ui-shell='admin'] #settings-panel > p.muted-text {
+    margin-bottom: 24px !important;
+  }
+
+  :root[data-ui-shell='admin'] .integration-index {
+    display: block;
+    position: sticky;
+    top: calc(var(--workspace-bar-height) + 20px);
+    padding: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-surface);
+  }
+
+  :root[data-ui-shell='admin'] .integration-index ol {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :root[data-ui-shell='admin'] .integration-index a {
+    display: grid;
+    gap: 3px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    color: var(--color-text);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  :root[data-ui-shell='admin'] .integration-index a:hover {
+    background: var(--color-surface-subtle);
+  }
+
+  :root[data-ui-shell='admin'] .integration-index a[aria-current='location'] {
+    background: var(--color-accent-soft);
+    color: var(--color-accent-strong, var(--color-accent));
+  }
+
+  :root[data-ui-shell='admin'] .integration-index-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-soft);
+    font-size: 0.7rem;
+    font-weight: 550;
+  }
+
+  :root[data-ui-shell='admin'] .integration-index-status::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-warning);
+  }
+
+  :root[data-ui-shell='admin'] .integration-index-status[data-status='active']::before {
+    background: var(--color-success);
+  }
+
+  :root[data-ui-shell='admin'] .integration-index-status[data-status='failed']::before {
+    background: var(--color-danger);
+  }
+
+  :root[data-ui-shell='admin'][data-theme='dark'] .integration-index-status[data-status='active']::before {
+    background: #4ade80;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Notifications and account forms: consistent grids, right-sized inputs,
+ *    and the announcement editor beside its live preview.
+ * ------------------------------------------------------------------------ */
+
+:root[data-ui-shell='admin'] #notification-settings-panel .settings-form {
+  max-width: none;
+}
+
+/* The delay inputs reused the bordered checkbox-list grid; give them a
+   plain two-up layout with inputs sized to a 3-digit number. */
+:root[data-ui-shell='admin'] #notification-settings-panel .field-grid.notification-delays {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 16px 24px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+:root[data-ui-shell='admin'] #notification-settings-panel .notification-delays input {
+  width: 140px;
+}
+
+@media (min-width: 1180px) {
+  /* Alert email on the left, the event checklist on the right. */
+  :root[data-ui-shell='admin'] #notification-settings-panel .settings-form {
+    grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.1fr);
+    column-gap: 32px;
+    align-items: start;
+  }
+
+  :root[data-ui-shell='admin'] #notification-settings-panel .settings-form > * {
+    grid-column: 1;
+  }
+
+  :root[data-ui-shell='admin'] #notification-settings-panel .settings-form > .field-grid:not(.notification-delays) {
+    grid-column: 2;
+    grid-row: 1 / span 6;
+  }
+}
+
+:root[data-ui-shell='admin'] #announcement-settings-panel .settings-form {
+  max-width: none;
+}
+
+:root[data-ui-shell='admin'] .announcement-fields {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+:root[data-ui-shell='admin'] .announcement-fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:root[data-ui-shell='admin'] .announcement-fieldset + .announcement-fieldset {
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border);
+}
+
+:root[data-ui-shell='admin'] .announcement-fieldset legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--color-text-soft);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:root[data-ui-shell='admin'] .announcement-fieldset .field-span-all {
+  grid-column: 1 / -1;
+}
+
+/* Plain inline checkbox rows, not boxed tiles mixed in with text inputs. */
+:root[data-ui-shell='admin'] #announcement-settings-panel .checkbox-row.toggle-row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+:root[data-ui-shell='admin'] #announcement-settings-panel .checkbox-row.toggle-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: fit-content;
+  gap: 10px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+}
+
+:root[data-ui-shell='admin'] .announcement-preview-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--color-text-soft);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media (min-width: 720px) {
+  :root[data-ui-shell='admin'] .announcement-fieldset .field-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1180px) {
+  :root[data-ui-shell='admin'] .announcement-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+    gap: 32px;
+    align-items: start;
+  }
+
+  :root[data-ui-shell='admin'] .announcement-preview-column {
+    position: sticky;
+    top: calc(var(--workspace-bar-height) + 20px);
+  }
+}
+
+@media (max-width: 1179px) {
+  :root[data-ui-shell='admin'] .announcement-preview-column {
+    margin-top: 18px;
+  }
+}
+
+/* Admin account: Username beside Current password, the two new-password
+   fields beside each other. */
+@media (min-width: 901px) {
+  :root[data-ui-shell='admin'] .admin-credentials-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 760px;
+  }
+}
+
+:root[data-ui-shell='admin'] #admin-account-panel > p.muted-text {
+  margin: 0 0 20px;
+}
+
+:root[data-ui-shell='admin'] #admin-two-factor-form {
+  margin-top: 20px;
+}
+
+/* The 2FA card was a card inside the form card. */
+@media (min-width: 901px) {
+  :root[data-ui-shell='admin'] #admin-two-factor-form .two-factor-settings-card {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+/* Empty states share one look and line up with the content above them. */
+:root[data-ui-shell='admin'] #events-list:has(> li > .empty-state) {
+  padding-left: 0;
+  list-style: none;
+}

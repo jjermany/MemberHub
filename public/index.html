@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="/shared.css?v=accent-20261203" />
     <link rel="stylesheet" href="/admin.css?v=move-picker-20261203" />
     <link rel="stylesheet" href="/ui.css?v=accent-20261203" />
+    <link rel="stylesheet" href="/admin-desktop.css?v=desktop-20261203" />
   </head>
   <body>
     <a href="#dashboard" class="skip-link">Skip to dashboard</a>
@@ -456,10 +457,15 @@
                 Update the username and password used to access this dashboard. Password changes require at least 12 characters.
               </p>
               <form id="admin-credentials-form" class="settings-form">
-                <div class="field-grid">
+                <div class="field-grid admin-credentials-grid">
                   <label>
                     Username
                     <input name="username" type="text" autocomplete="username" placeholder="Admin username" />
+                  </label>
+                  <label>
+                    Current password
+                    <input name="currentPassword" type="password" autocomplete="current-password" required />
+                    <span class="help">Required to save any change.</span>
                   </label>
                   <label>
                     New password
@@ -480,10 +486,6 @@
                     />
                   </label>
                 </div>
-                <label>
-                  Current password
-                  <input name="currentPassword" type="password" autocomplete="current-password" required />
-                </label>
                 <p class="form-status" data-status-for="admin-credentials"></p>
                 <div class="form-actions">
                   <button type="submit">Save admin credentials</button>
@@ -535,8 +537,8 @@
                   <p class="form-status" data-status-for="admin-two-factor"></p>
                   <div class="form-actions">
                     <button id="admin-two-factor-start" type="button">Set up 2FA</button>
-                    <button id="admin-two-factor-verify" type="button" class="secondary" disabled>Verify and enable</button>
-                    <button id="admin-two-factor-disable" type="button" class="secondary">Turn off 2FA</button>
+                    <button id="admin-two-factor-verify" type="button" class="secondary" disabled hidden>Verify and enable</button>
+                    <button id="admin-two-factor-disable" type="button" class="secondary" hidden>Turn off 2FA</button>
                   </div>
                 </div>
               </form>
@@ -595,7 +597,7 @@
                 <p class="muted-text subtle-text" style="margin:8px 0 0;">
                   Power outage and restoration alerts are sent to active and trial subscribers, as well as the admin notification recipient.
                 </p>
-                <div class="field-grid">
+                <div class="field-grid notification-delays">
                   <label>
                     Outage delay (seconds)
                     <input name="powerOutageDelaySeconds" type="number" min="0" max="300" step="1" />
@@ -610,7 +612,7 @@
                 </p>
                 <p class="form-status" data-status-for="notifications"></p>
                 <div class="form-actions">
-                  <button type="submit" class="secondary">Save notification settings</button>
+                  <button type="submit">Save notification settings</button>
                 </div>
               </form>
             </section>
@@ -620,97 +622,111 @@
                 Publish customer-facing dashboard updates and optionally email the same message.
               </p>
               <form class="settings-form" data-group="announcements">
-                <div class="field-grid">
-                  <label class="checkbox-row">
+                <div class="announcement-editor">
+                <div class="announcement-fields">
+                <fieldset class="announcement-fieldset">
+                  <legend>Banner</legend>
+                  <label class="checkbox-row toggle-row">
                     <input name="bannerEnabled" type="checkbox" />
                     Enable announcement banner
                   </label>
-                  <label>
-                    Banner tone
-                    <select name="bannerTone">
-                      <option value="info">Information</option>
-                      <option value="success">Success</option>
-                      <option value="warning">Warning</option>
-                      <option value="danger">Alert</option>
-                      <option value="neutral">Neutral</option>
-                    </select>
-                    <span class="help">Controls the color palette so the message matches its urgency.</span>
-                  </label>
-                  <label>
-                    Banner title
-                    <input
-                      name="bannerTitle"
-                      type="text"
-                      placeholder="Welcome back to Member Hub"
-                    />
-                  </label>
-                  <label style="grid-column: 1 / -1;">
-                    Banner body
-                    <textarea
-                      name="bannerBody"
-                      rows="4"
-                      placeholder="Highlight maintenance, library changes, or important reminders."
-                    ></textarea>
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label class="checkbox-row">
-                    <input name="bannerDismissible" type="checkbox" />
-                    Allow subscribers to dismiss this message
-                  </label>
-                  <label class="checkbox-row">
+                  <div class="field-grid announcement-banner-fields">
+                    <label>
+                      Banner tone
+                      <select name="bannerTone">
+                        <option value="info">Information</option>
+                        <option value="success">Success</option>
+                        <option value="warning">Warning</option>
+                        <option value="danger">Alert</option>
+                        <option value="neutral">Neutral</option>
+                      </select>
+                      <span class="help">Controls the color palette so the message matches its urgency.</span>
+                    </label>
+                    <label>
+                      Banner title
+                      <input
+                        name="bannerTitle"
+                        type="text"
+                        placeholder="Welcome back to Member Hub"
+                      />
+                    </label>
+                    <label class="field-span-all">
+                      Banner body
+                      <textarea
+                        name="bannerBody"
+                        rows="4"
+                        placeholder="Highlight maintenance, library changes, or important reminders."
+                      ></textarea>
+                    </label>
+                  </div>
+                </fieldset>
+                <fieldset class="announcement-fieldset">
+                  <legend>Button &amp; behavior</legend>
+                  <label class="checkbox-row toggle-row">
                     <input name="bannerCtaEnabled" type="checkbox" />
                     Show call-to-action button
                   </label>
-                  <label>
-                    Button label
-                    <input name="bannerCtaLabel" type="text" placeholder="Read the update" />
-                  </label>
-                  <label>
-                    Button URL
-                    <input name="bannerCtaUrl" type="url" placeholder="https://status.example.com" />
-                  </label>
-                  <label class="checkbox-row">
+                  <div class="field-grid announcement-cta-fields">
+                    <label>
+                      Button label
+                      <input name="bannerCtaLabel" type="text" placeholder="Read the update" />
+                    </label>
+                    <label>
+                      Button URL
+                      <input name="bannerCtaUrl" type="url" placeholder="https://status.example.com" />
+                    </label>
+                  </div>
+                  <label class="checkbox-row toggle-row">
                     <input name="bannerCtaOpenInNewTab" type="checkbox" />
                     Open button link in a new tab
                   </label>
+                  <label class="checkbox-row toggle-row">
+                    <input name="bannerDismissible" type="checkbox" />
+                    Allow subscribers to dismiss this message
+                  </label>
+                </fieldset>
                 </div>
-                <div class="announcement-preview" data-announcement-preview>
-                  <p class="announcement-preview-empty" data-announcement-preview-empty>
-                    Banner preview will appear here after you enable the announcement.
-                  </p>
-                  <div class="announcement-banner" data-announcement-banner hidden data-tone="info">
-                    <div class="announcement-banner-header">
-                      <span class="announcement-chip" data-announcement-chip>Information</span>
-                      <button type="button" class="announcement-dismiss" data-announcement-dismiss hidden>
-                        Dismiss
-                      </button>
-                    </div>
-                    <h3 data-announcement-title>Banner title</h3>
-                    <p data-announcement-body>
-                      Write a short message to show subscribers on the dashboard.
+                <div class="announcement-preview-column">
+                  <span class="announcement-preview-label">Live preview</span>
+                  <div class="announcement-preview" data-announcement-preview>
+                    <p class="announcement-preview-empty" data-announcement-preview-empty>
+                      Banner preview will appear here after you enable the announcement.
                     </p>
-                    <div class="announcement-actions">
-                      <a
-                        href="#"
-                        class="announcement-cta"
-                        data-announcement-cta
-                        hidden
-                        aria-disabled="true"
-                      ></a>
+                    <div class="announcement-banner" data-announcement-banner hidden data-tone="info">
+                      <div class="announcement-banner-header">
+                        <span class="announcement-chip" data-announcement-chip>Information</span>
+                        <button type="button" class="announcement-dismiss" data-announcement-dismiss hidden>
+                          Dismiss
+                        </button>
+                      </div>
+                      <h3 data-announcement-title>Banner title</h3>
+                      <p data-announcement-body>
+                        Write a short message to show subscribers on the dashboard.
+                      </p>
+                      <div class="announcement-actions">
+                        <a
+                          href="#"
+                          class="announcement-cta"
+                          data-announcement-cta
+                          hidden
+                          aria-disabled="true"
+                        ></a>
+                      </div>
                     </div>
                   </div>
                 </div>
+                </div>
                 <p class="form-status" data-status-for="announcements"></p>
                 <div class="form-actions">
+                  <button type="submit">Save announcement</button>
                   <button
                     type="button"
+                    class="secondary"
                     data-action="send-announcement-email"
                     data-announcement-email-send
                   >
                     Send announcement email
                   </button>
-                  <button type="submit" class="secondary">Save announcement</button>
                 </div>
               </form>
             </section>
@@ -801,12 +817,28 @@
                       </label>
                     </div>
                   </details>
+                  <div class="subscriber-review-bar"><label for="donors-review-filter">Review focus</label><select id="donors-review-filter"><option value="all">All subscribers</option><option value="attention">Needs review</option><option value="billing">Billing issues</option><option value="plex">Plex invites needed</option><option value="setup">Setup incomplete</option><option value="expiring">Trials ending soon</option><option value="access">Access needs review</option></select><button type="button" class="secondary" id="donors-clear-filters">Reset filters</button><span id="subscriber-review-summary" role="status" aria-live="polite"></span></div>
                 </div>
 
-                <div class="subscriber-review-bar"><label for="donors-review-filter">Review focus</label><select id="donors-review-filter"><option value="all">All subscribers</option><option value="attention">Needs review</option><option value="billing">Billing issues</option><option value="plex">Plex invites needed</option><option value="setup">Setup incomplete</option><option value="expiring">Trials ending soon</option><option value="access">Access needs review</option></select><button type="button" class="secondary" id="donors-clear-filters">Reset filters</button><span id="subscriber-review-summary" role="status" aria-live="polite"></span></div>
                 <!-- Paginated subscriber list and management dialog -->
                 <div class="donors-layout">
                   <div class="subscriber-list-shell">
+                    <div class="subscriber-list-header" aria-hidden="true">
+                      <span>Subscriber</span>
+                      <span class="subscriber-col-wide">Review</span>
+                      <span class="subscriber-col-wide">Source</span>
+                      <span>Access</span>
+                      <span>Last modified</span>
+                    </div>
+                    <div class="donors-list" id="donors-list" role="region" aria-label="Subscribers on this page" tabindex="0"></div>
+                    <div class="subscriber-pagination" id="subscriber-pagination">
+                      <span id="subscriber-page-summary" role="status" aria-live="polite">0 subscribers</span>
+                      <div class="subscriber-pagination-actions">
+                        <button type="button" class="secondary" id="subscriber-page-previous" data-subscriber-page="previous">Previous</button>
+                        <span id="subscriber-page-number">Page 1 of 1</span>
+                        <button type="button" class="secondary" id="subscriber-page-next" data-subscriber-page="next">Next</button>
+                      </div>
+                    </div>
                     <details class="subscriber-page-options">
                       <summary>Page size &amp; jump to page</summary>
                       <div class="subscriber-pagination subscriber-pagination-top" aria-label="Subscriber navigation">
@@ -827,20 +859,6 @@
                         </div>
                       </div>
                     </details>
-                    <div class="subscriber-list-header" aria-hidden="true">
-                      <span>Subscriber</span>
-                      <span>Access</span>
-                      <span>Last modified</span>
-                    </div>
-                    <div class="donors-list" id="donors-list" role="region" aria-label="Subscribers on this page" tabindex="0"></div>
-                    <div class="subscriber-pagination" id="subscriber-pagination">
-                      <span id="subscriber-page-summary" role="status" aria-live="polite">0 subscribers</span>
-                      <div class="subscriber-pagination-actions">
-                        <button type="button" class="secondary" id="subscriber-page-previous" data-subscriber-page="previous">Previous</button>
-                        <span id="subscriber-page-number">Page 1 of 1</span>
-                        <button type="button" class="secondary" id="subscriber-page-next" data-subscriber-page="next">Next</button>
-                      </div>
-                    </div>
                   </div>
                   <div id="subscriber-detail-placeholder" class="subscriber-detail-placeholder"><span class="action-symbol" aria-hidden="true">→</span><h3>Keep the whole picture in view.</h3><p>Select a subscriber to review their access, billing, and actions alongside the list.</p><span>On smaller screens, details open in a dialog.</span></div>
                   <div
@@ -1057,28 +1075,31 @@
               <h2 style="margin-top:0;">Integration settings</h2>
               <p class="muted-text" style="margin:0 0 16px;">Keep service credentials in one place so you can avoid editing environment files.</p>
               <div class="service-summary-grid" id="service-summary-grid" aria-label="Service status overview">
-                <article class="service-summary-card">
+                <button type="button" class="service-summary-card" data-integration-jump="app">
                   <span class="status-pill" id="service-summary-app-state" data-status="pending">Needs review</span>
                   <strong>Application</strong>
                   <span id="service-summary-app-copy">Confirm the public URLs subscribers and setup links rely on.</span>
-                </article>
-                <article class="service-summary-card">
+                </button>
+                <button type="button" class="service-summary-card" data-integration-jump="paypal">
                   <span class="status-pill" id="service-summary-paypal-state" data-status="pending">Needs review</span>
                   <strong>PayPal</strong>
                   <span id="service-summary-paypal-copy">Save billing credentials and a plan ID for subscriptions.</span>
-                </article>
-                <article class="service-summary-card">
+                </button>
+                <button type="button" class="service-summary-card" data-integration-jump="smtp">
                   <span class="status-pill" id="service-summary-smtp-state" data-status="pending">Needs review</span>
                   <strong>Email</strong>
                   <span id="service-summary-smtp-copy">Configure SMTP so support replies and invites can be sent.</span>
-                </article>
-                <article class="service-summary-card">
+                </button>
+                <button type="button" class="service-summary-card" data-integration-jump="media">
                   <span class="status-pill" id="service-summary-plex-state" data-status="pending">Needs review</span>
                   <strong id="service-summary-plex-title">Plex</strong>
                   <span id="service-summary-plex-copy">Connect Plex before sending invites from this dashboard.</span>
-                </article>
+                </button>
               </div>
 
+              <div class="integration-layout">
+              <nav class="integration-index" id="integration-index" aria-label="Integration sections"></nav>
+              <div class="integration-sections">
               <form class="settings-form" data-group="app" id="integration-app">
                 <h3>Application</h3>
                 <div class="field-grid">
@@ -1147,10 +1168,10 @@
                 </div>
                 <p class="form-status" data-status-for="app"></p>
                 <div class="form-actions">
-                  <button type="submit" class="secondary">
+                  <button type="submit">
                     Save application settings
                   </button>
-                  <button type="button" data-action="test">Test public URL</button>
+                  <button type="button" class="secondary" data-action="test">Test public URL</button>
                 </div>
               </form>
 
@@ -1216,8 +1237,8 @@
                 </div>
                 <p class="form-status" data-status-for="paypal"></p>
                 <div class="form-actions">
-                  <button type="submit" class="secondary">Save PayPal settings</button>
-                  <button type="button" data-action="test">Test PayPal settings</button>
+                  <button type="submit">Save PayPal settings</button>
+                  <button type="button" class="secondary" data-action="test">Test PayPal settings</button>
                 </div>
               </form>
 
@@ -1259,10 +1280,10 @@
                 </div>
                 <p class="form-status" data-status-for="smtp"></p>
                 <div class="form-actions">
-                  <button type="submit" class="secondary">Save email settings</button>
-                  <button type="button" data-action="test">Test email delivery</button>
-                  <button type="button" data-action="test-ups">Send UPS test email</button>
-                  <button type="button" data-action="test-ups-shutdown">Send UPS shutdown test</button>
+                  <button type="submit">Save email settings</button>
+                  <button type="button" class="secondary" data-action="test">Test email delivery</button>
+                  <button type="button" class="secondary" data-action="test-ups">Send UPS test email</button>
+                  <button type="button" class="secondary" data-action="test-ups-shutdown">Send UPS shutdown test</button>
                 </div>
               </form>
 
@@ -1341,8 +1362,8 @@
                 </section>
                 <p class="form-status" data-status-for="plex"></p>
                 <div class="form-actions">
-                  <button type="submit" class="secondary">Save Plex settings</button>
-                  <button type="button" data-action="test">Test Plex connection</button>
+                  <button type="submit">Save Plex settings</button>
+                  <button type="button" class="secondary" data-action="test">Test Plex connection</button>
                 </div>
               </form>
 
@@ -1395,10 +1416,12 @@
                 </section>
                 <p class="form-status" data-status-for="silo"></p>
                 <div class="form-actions">
-                  <button type="submit" class="secondary">Save Silo settings</button>
-                  <button type="button" data-action="test">Test Silo connection</button>
+                  <button type="submit">Save Silo settings</button>
+                  <button type="button" class="secondary" data-action="test">Test Silo connection</button>
                 </div>
               </form>
+              </div>
+              </div>
             </section>
           </div>
           <div
@@ -1694,6 +1717,6 @@
     </div>
     <script src="/accessibility.js?v=member-hub-20261203"></script>
     <script src="/ui-state.js?v=subscriber-navigation-20261019"></script>
-    <script src="/admin.js?v=move-picker-20261203"></script>
+    <script src="/admin.js?v=desktop-ui-20261203"></script>
   </body>
 </html>

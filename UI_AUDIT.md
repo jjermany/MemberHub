@@ -138,3 +138,17 @@ Validation: `ui-overview.js`, `ui-smoke.js`, and `ui-usability.js` passed agains
 Overview queue actions now sit in their headers. Desktop headers and short-screen spacing are more compact without shrinking body text. The subscriber workspace measures the actual space below its toolbar and gives the list and detail pane a shared height, with pagination outside the scrolling records. Expanded controls, short viewports, and narrower/zoomed layouts fall back to normal page scrolling when there is insufficient room. ResizeObserver updates the height after toolbar, error-banner, or viewport changes. Desktop entry transforms and automatic subscriber-selection page scrolling were removed so selection does not shift the workspace.
 
 Validation: the Overview browser checks now cover 1366×768, 1440×900, and 1920×1080, asserting visible queue actions/pagination, matching pane heights, and unchanged page scroll on selection. Expanded filter/page controls, a 600px-high viewport, and a 960×540 reflow were exercised. Existing UI smoke and 137-subscriber pagination checks also passed. Screenshots are under `artifacts/ui-overview/overview-1366.png` and `artifacts/ui-overview/subscribers-1366.png` (plus larger sizes). Changes remain local.
+
+## Admin desktop layout pass — December 3, 2026
+
+Desktop rules live in `public/admin-desktop.css`, loaded after `ui.css` and scoped to the admin shell. Layout changes apply only where the sidebar is shown (above 900px); phones keep the existing layout.
+
+- **Workspace bar:** one sticky bar holds the workspace name, the theme toggle, and Log out. Signed in, the toggle moves into the header, so it no longer floats on its own or misaligns at wide widths. Content uses the full width beside the sidebar.
+- **Overview:** while setup is incomplete, System health sits above the metrics and starts open on wide screens. Once all checks pass, it returns to a compact strip at the bottom. Needs attention rows show a chevron.
+- **Subscribers:** with nothing selected, the list is a full-width table (subscriber, review, source, access, last modified). Selecting a row brings back the split view with the detail pane. Search, review focus, filters, and reset share one toolbar row. Page size moved to the list footer. The "configure your media server" note is a warning callout with an Open Integrations button.
+- **Subscriber details:** unavailable actions list their reason under the action group, linked with `aria-describedby`, because disabled buttons don't reliably show tooltips.
+- **Integrations:** a sticky section index shows each section's status and marks the section in view. Summary cards jump to their section. Save is the primary button and Test is secondary. Page panels no longer nest three cards deep.
+- **Notifications:** the alert email and the event checklist sit side by side, and the delay inputs are sized for a 3-digit number. The announcement editor is grouped into Banner and Button & behavior, with a sticky live preview beside it. Save comes before Send.
+- **Admin account:** Username sits beside Current password, and the two new-password fields sit together. 2FA shows only the buttons that apply.
+
+Validation: `npm test` (315 passed) and `ui-usability.js` passed. `ui-smoke.js` passes its admin steps, then times out on the member portal's `#member-next-library`. The same failure occurs without these changes. Screens were checked at 390, 1024, 1280, 1440, and 1920px, in light and dark, with no page errors or horizontal overflow.

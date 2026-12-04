@@ -394,6 +394,9 @@
       );
       const systemHealthToggle = document.getElementById('system-health-toggle');
       const systemHealthDetails = document.getElementById('system-health-details');
+      // userSet: the admin opened or closed the checklist themselves, so
+      // renders stop expanding it automatically.
+      const systemHealthDisclosure = { expanded: false, userSet: false };
       const serviceSummaryAppState = document.getElementById('service-summary-app-state');
       const serviceSummaryAppCopy = document.getElementById('service-summary-app-copy');
       const serviceSummaryPaypalState = document.getElementById('service-summary-paypal-state');
@@ -969,6 +972,21 @@
       }
 
       applyTheme(rootElement.dataset.theme || 'light', false);
+
+      // Signed in, the theme toggle sits in the workspace header beside Log
+      // out so both stay aligned and scroll together. Signed out, it returns
+      // to its fixed corner position over the login screen.
+      function placeThemeToggle(inHeader) {
+        if (!themeToggleButton) return;
+        const headerActions = document.querySelector('header .header-actions');
+        const container = document.querySelector('.container');
+        if (inHeader && headerActions) {
+          if (themeToggleButton.parentElement !== headerActions) headerActions.prepend(themeToggleButton);
+        } else if (container && themeToggleButton.parentElement !== container) {
+          container.prepend(themeToggleButton);
+        }
+        themeToggleButton.classList.toggle('in-header', Boolean(inHeader && headerActions));
+      }
 
       if (themeToggleButton) {
         themeToggleButton.addEventListener('click', () => {
@@ -1706,6 +1724,7 @@
         }
         if (adminTwoFactorVerifyButton) {
           adminTwoFactorVerifyButton.disabled = true;
+          adminTwoFactorVerifyButton.hidden = adminTwoFactorVerifyButton.disabled;
         }
       }
 
@@ -1858,6 +1877,7 @@
               : `${MEDIA_SERVER_LABELS[saved]} is active. New invites and revocations use it.`;
         }
         maybeLoadVisibleLibraryCatalogs();
+        renderIntegrationIndex();
       }
 
       // --- Library catalog (Integrations) ----------------------------------
@@ -2747,6 +2767,109 @@
             : 'Add your Plex server URL and token to send invites from the dashboard.'
         );
         updateIntegrationBadge(settings);
+        renderIntegrationIndex();
+      }
+
+      // --- Integrations section index ---------------------------------------
+      // A sticky list of the visible settings sections, each with the same
+      // status its summary card shows, so the long settings page can be
+      // navigated without scrolling through it.
+      var integrationIndex = document.getElementById('integration-index');
+      var integrationStatusSources = {
+        app: () => serviceSummaryAppState,
+        paypal: () => serviceSummaryPaypalState,
+        smtp: () => serviceSummarySmtpState,
+        plex: () => serviceSummaryPlexState,
+        silo: () => serviceSummaryPlexState,
+      };
+      var integrationIndexObserver = null;
+
+      function getIntegrationSections() {
+        return Array.from(
+          document.querySelectorAll('#settings-panel .integration-sections > .settings-form')
+        ).filter((section) => !section.hidden && section.id);
+      }
+
+      function scrollToIntegrationSection(section) {
+        if (!section) return;
+        section.scrollIntoView({
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          block: 'start',
+        });
+        const heading = section.querySelector('h3');
+        if (heading) {
+          heading.setAttribute('tabindex', '-1');
+          heading.focus({ preventScroll: true });
+        }
+      }
+
+      function renderIntegrationIndex() {
+        if (!integrationIndex) return;
+        const sections = getIntegrationSections();
+        const list = document.createElement('ol');
+        sections.forEach((section) => {
+          const heading = section.querySelector('h3');
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          link.href = `#${section.id}`;
+          link.dataset.integrationTarget = section.id;
+          const label = document.createElement('span');
+          label.textContent = heading ? heading.textContent.trim() : section.id;
+          link.appendChild(label);
+          const source = integrationStatusSources[section.dataset.group];
+          const pill = source ? source() : null;
+          if (pill) {
+            const dot = document.createElement('span');
+            dot.className = 'integration-index-status';
+            dot.dataset.status = pill.dataset.status || 'pending';
+            dot.textContent = pill.textContent.trim();
+            link.appendChild(dot);
+          }
+          link.addEventListener('click', (event) => {
+            event.preventDefault();
+            scrollToIntegrationSection(section);
+          });
+          item.appendChild(link);
+          list.appendChild(item);
+        });
+        integrationIndex.replaceChildren(list);
+        observeIntegrationSections(sections);
+      }
+
+      function observeIntegrationSections(sections) {
+        if (integrationIndexObserver) integrationIndexObserver.disconnect();
+        if (typeof IntersectionObserver !== 'function' || !integrationIndex) return;
+        integrationIndexObserver = new IntersectionObserver(
+          (entries) => {
+            const visible = entries
+              .filter((entry) => entry.isIntersecting)
+              .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+            if (!visible.length) return;
+            const activeId = visible[0].target.id;
+            integrationIndex.querySelectorAll('a[data-integration-target]').forEach((link) => {
+              if (link.dataset.integrationTarget === activeId) {
+                link.setAttribute('aria-current', 'location');
+              } else {
+                link.removeAttribute('aria-current');
+              }
+            });
+          },
+          { rootMargin: '-90px 0px -60% 0px' }
+        );
+        sections.forEach((section) => integrationIndexObserver.observe(section));
+      }
+
+      const serviceSummaryGrid = document.getElementById('service-summary-grid');
+      if (serviceSummaryGrid) {
+        serviceSummaryGrid.addEventListener('click', (event) => {
+          const card = event.target.closest('[data-integration-jump]');
+          if (!card) return;
+          const target =
+            card.dataset.integrationJump === 'media'
+              ? getActiveMediaServer(state.settings || {}).id
+              : card.dataset.integrationJump;
+          scrollToIntegrationSection(document.getElementById(`integration-${target}`));
+        });
       }
 
       function renderSetupChecklist() {
@@ -2867,6 +2990,25 @@
             (readyCount / totalChecks) * 100
           }%`;
         }
+        // Until setup is done, the checklist leads Overview and starts open.
+        // Once everything is ready it drops to a compact strip at the bottom.
+        adminSetupChecklist.dataset.complete = allReady ? 'true' : 'false';
+        if (!systemHealthDisclosure.userSet) {
+          setSystemHealthExpanded(!allReady && window.matchMedia('(min-width: 1180px)').matches);
+        }
+      }
+
+      function setSystemHealthExpanded(expanded) {
+        systemHealthDisclosure.expanded = Boolean(expanded);
+        if (!systemHealthToggle || !systemHealthDetails) return;
+        systemHealthDetails.hidden = !systemHealthDisclosure.expanded;
+        systemHealthToggle.setAttribute(
+          'aria-expanded',
+          systemHealthDisclosure.expanded ? 'true' : 'false'
+        );
+        systemHealthToggle.textContent = systemHealthDisclosure.expanded
+          ? 'Hide details'
+          : 'View details';
       }
 
       async function loadSupportRequests(options = {}) {
@@ -2938,6 +3080,7 @@
           loginPanel.classList.add('hidden');
           dashboard.classList.add('hidden');
           logoutButton.classList.add('hidden');
+          placeThemeToggle(false);
           if (prospectShareModal) {
             prospectShareModal.hidden = true;
           }
@@ -2951,6 +3094,7 @@
           loginPanel.classList.add('hidden');
           dashboard.classList.remove('hidden');
           logoutButton.classList.remove('hidden');
+          placeThemeToggle(true);
           setLoginStatus('', '');
           renderSubscribers();
           renderEvents();
@@ -2964,6 +3108,7 @@
           loginPanel.classList.remove('hidden');
           dashboard.classList.add('hidden');
           logoutButton.classList.add('hidden');
+          placeThemeToggle(false);
           updateIntegrationBadge(null);
           updateSupportBadge();
           setLoginStatus('', '');
@@ -5043,6 +5188,29 @@
         removeBtn.title =
           `Remove this subscriber and local records without changing ${serverName()} access`;
         appendAction('danger', removeBtn, 'trash-2', 'danger');
+
+        // Disabled buttons do not reliably show their title tooltip, so say
+        // why each unavailable action is off right under its group.
+        ['access', 'account'].forEach((groupName) => {
+          const buttons = actionGroups[groupName];
+          if (!buttons) return;
+          const unavailable = Array.from(buttons.querySelectorAll('button:disabled')).filter(
+            (button) => button.title
+          );
+          if (!unavailable.length) return;
+          const notes = document.createElement('ul');
+          notes.className = 'donor-action-notes';
+          unavailable.forEach((button, index) => {
+            const note = document.createElement('li');
+            note.id = `donor-action-note-${groupName}-${index}`;
+            const label = document.createElement('strong');
+            label.textContent = `${button.textContent.trim()}: `;
+            note.append(label, document.createTextNode(button.title));
+            notes.appendChild(note);
+            button.setAttribute('aria-describedby', note.id);
+          });
+          buttons.parentElement.appendChild(notes);
+        });
       }
 
       function showDonorsEmptyState() {
@@ -5066,6 +5234,18 @@
             if (plexState) {
               if (!plexState.configured) {
                 plexStatusNote.textContent = `Configure ${serverName()} settings to send invites from this dashboard.`;
+                plexStatusNote.dataset.state = 'warning';
+                const openSettings = document.createElement('button');
+                openSettings.type = 'button';
+                openSettings.className = 'secondary';
+                openSettings.textContent = 'Open Integrations';
+                openSettings.addEventListener('click', () => {
+                  setActiveDashboardView('integration');
+                  scrollToIntegrationSection(
+                    document.getElementById(`integration-${getActiveMediaServer(state.settings || {}).id}`)
+                  );
+                });
+                plexStatusNote.appendChild(openSettings);
                 plexStatusNote.hidden = false;
               } else if (plexState.error) {
                 plexStatusNote.textContent = `Unable to refresh ${serverName()} members: ${plexState.error}`;
@@ -5673,6 +5853,7 @@
       }
       if (adminTwoFactorDisableButton) {
         adminTwoFactorDisableButton.disabled = !twoFactorEnabled;
+        adminTwoFactorDisableButton.hidden = !twoFactorEnabled;
       }
       if (adminTwoFactorForm && !state.pendingTwoFactorSetup) {
         setFormStatus(adminTwoFactorForm, '');
@@ -5705,6 +5886,7 @@
       }
       if (adminTwoFactorVerifyButton) {
         adminTwoFactorVerifyButton.disabled = !state.pendingTwoFactorSetup;
+          adminTwoFactorVerifyButton.hidden = adminTwoFactorVerifyButton.disabled;
       }
     }
 
@@ -6809,6 +6991,7 @@
           }
           if (adminTwoFactorVerifyButton) {
             adminTwoFactorVerifyButton.disabled = !state.pendingTwoFactorSetup;
+          adminTwoFactorVerifyButton.hidden = adminTwoFactorVerifyButton.disabled;
           }
           setFormStatus(adminTwoFactorForm, 'Scan the QR code, then enter the 6-digit code from your app.', 'success');
           renderAdminAccountPanel();
@@ -8071,22 +8254,11 @@
       }
 
       if (systemHealthToggle && systemHealthDetails) {
-        let systemHealthExpanded = false;
-        const syncSystemHealthDisclosure = () => {
-          systemHealthDetails.hidden = !systemHealthExpanded;
-          systemHealthToggle.setAttribute(
-            'aria-expanded',
-            systemHealthExpanded ? 'true' : 'false'
-          );
-          systemHealthToggle.textContent = systemHealthExpanded
-            ? 'Hide details'
-            : 'View details';
-        };
         systemHealthToggle.addEventListener('click', () => {
-          systemHealthExpanded = !systemHealthExpanded;
-          syncSystemHealthDisclosure();
+          systemHealthDisclosure.userSet = true;
+          setSystemHealthExpanded(!systemHealthDisclosure.expanded);
         });
-        syncSystemHealthDisclosure();
+        setSystemHealthExpanded(systemHealthDisclosure.expanded);
       }
 
       checkSession();
