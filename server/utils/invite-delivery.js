@@ -26,7 +26,7 @@ async function deliverInviteEmail({ inviteId, providerId, created, sendOwnEmail 
   try {
     await sendOwnEmail();
   } catch (err) {
-    const error = err.message;
+    const error = (err && err.message) || String(err);
     recordInviteDelivery(inviteId, { deliveredBy: 'none', error });
     return { deliveredBy: 'none', error };
   }

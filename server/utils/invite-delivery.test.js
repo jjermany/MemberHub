@@ -113,3 +113,17 @@ test('Our email fails: error returned and recorded', async () => {
   assert.equal(stored.emailDeliveryError, 'SMTP down');
   assert.equal(stored.emailSentAt, null);
 });
+
+test('a thrown string is recorded as the delivery error', async () => {
+  const invite = setup();
+  const result = await deliverInviteEmail({
+    inviteId: invite.id,
+    providerId: 'silo',
+    created: { deliveryStatus: 'not_configured' },
+    sendOwnEmail: async () => {
+      throw 'SMTP refused';
+    },
+  });
+  assert.deepEqual(result, { deliveredBy: 'none', error: 'SMTP refused' });
+  assert.equal(getInviteById(invite.id).emailDeliveryError, 'SMTP refused');
+});
