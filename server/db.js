@@ -320,6 +320,27 @@ function ensureInviteReadyEmailColumn() {
   }
 }
 
+/**
+ * Delivery outcome and link expiry for invite emails, plus a log of member
+ * resend requests (used to rate-limit them). Existing rows are left NULL.
+ */
+function ensureInviteDeliveryColumns() {
+  const columns = db.prepare("PRAGMA table_info('invites')").all();
+  for (const name of ['email_delivered_by', 'email_delivery_error', 'expires_at']) {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE invites ADD COLUMN ${name} TEXT`);
+    }
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS invite_resends (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      donor_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (donor_id) REFERENCES donors(id) ON DELETE CASCADE
+    )
+  `);
+}
+
 function ensureProspectsTableColumns() {
   const columns = db.prepare("PRAGMA table_info('prospects')").all();
   if (columns.length === 0) {
@@ -660,6 +681,7 @@ ensureInviteLinkSessionTokens();
 ensureInviteLinkExpirationColumns();
 ensureInvitePlexColumns();
 ensureInviteReadyEmailColumn();
+ensureInviteDeliveryColumns();
 ensureSupportTables();
 
 /**
@@ -984,7 +1006,8 @@ const statements = {
        email_sent_at,
        plex_account_id,
        plex_email,
-       created_by
+       created_by,
+       expires_at
      )
      VALUES (
        @donorId,
@@ -1000,8 +1023,30 @@ const statements = {
        @emailSentAt,
        @plexAccountId,
        @plexEmail,
-       @createdBy
+       @createdBy,
+       @expiresAt
      )`
+  ),
+  updateInviteDelivery: db.prepare(
+    `UPDATE invites
+     SET email_delivered_by = @deliveredBy,
+         email_delivery_error = @error,
+         email_sent_at = CASE WHEN @markSent = 1 THEN CURRENT_TIMESTAMP ELSE email_sent_at END
+     WHERE id = @id`
+  ),
+  updateInviteLink: db.prepare(
+    `UPDATE invites
+     SET plex_invite_url = @inviteUrl,
+         expires_at = @expiresAt
+     WHERE id = @id`
+  ),
+  insertInviteResend: db.prepare(
+    'INSERT INTO invite_resends (donor_id, created_at) VALUES (?, ?)'
+  ),
+  listInviteResendsSince: db.prepare(
+    `SELECT created_at FROM invite_resends
+     WHERE donor_id = ? AND created_at >= ?
+     ORDER BY created_at DESC, id DESC`
   ),
   updateInviteEmailSent: db.prepare(
     `UPDATE invites
@@ -1361,6 +1406,9 @@ function mapInvite(row) {
       : 'unknown',
     createdAt: row.created_at,
     readyEmailSentAt: row.ready_email_sent_at || null,
+    emailDeliveredBy: row.email_delivered_by || null,
+    emailDeliveryError: row.email_delivery_error || null,
+    expiresAt: row.expires_at || null,
   };
 }
 
@@ -1740,6 +1788,7 @@ function createInvite({
   plexAccountId = null,
   plexEmail = null,
   createdBy = 'unknown',
+  expiresAt = null,
 } = {}) {
   if (!donorId) {
     throw new Error('donorId is required to create invite');
@@ -1769,6 +1818,7 @@ function createInvite({
     createdBy: ['admin', 'subscriber', 'system'].includes(createdBy)
       ? createdBy
       : 'unknown',
+    expiresAt: expiresAt || null,
   });
   return mapInvite(statements.getInviteById.get(info.lastInsertRowid));
 }
@@ -1851,6 +1901,38 @@ function markInviteReadyEmailSent(inviteId) {
 function markInviteEmailSent(inviteId) {
   statements.updateInviteEmailSent.run(inviteId);
   return mapInvite(statements.getInviteById.get(inviteId));
+}
+
+function recordInviteDelivery(
+  inviteId,
+  { deliveredBy, error = null, markSent = false } = {}
+) {
+  statements.updateInviteDelivery.run({
+    id: inviteId,
+    deliveredBy,
+    error: error || null,
+    markSent: markSent ? 1 : 0,
+  });
+  return mapInvite(statements.getInviteById.get(inviteId));
+}
+
+function updateInviteLink(inviteId, { inviteUrl, expiresAt = null } = {}) {
+  statements.updateInviteLink.run({
+    id: inviteId,
+    inviteUrl,
+    expiresAt: expiresAt || null,
+  });
+  return mapInvite(statements.getInviteById.get(inviteId));
+}
+
+function recordInviteResend(donorId) {
+  statements.insertInviteResend.run(donorId, new Date().toISOString());
+}
+
+function listInviteResendsSince(donorId, sinceIso) {
+  return statements.listInviteResendsSince
+    .all(donorId, sinceIso)
+    .map((row) => row.created_at);
 }
 
 function revokeInvite(inviteId) {
@@ -2897,6 +2979,10 @@ module.exports = {
   listShareLinks,
   createInvite,
   markInviteEmailSent,
+  recordInviteDelivery,
+  updateInviteLink,
+  recordInviteResend,
+  listInviteResendsSince,
   revokeInvite,
   getInviteById,
   listInvitesAwaitingReadyEmail,

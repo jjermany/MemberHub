@@ -128,3 +128,84 @@ test('existing invites are marked as already sent the Silo ready email', (t) => 
   assert.equal(child.status, 0, child.stderr);
   assert.deepEqual(JSON.parse(child.stdout.trim().split('\n').pop()), { awaiting: 0 });
 });
+
+function runInFreshDb(t, prefix, body) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+  const env = { ...process.env, NODE_ENV: 'test', DATABASE_FILE: path.join(tempDir, 'test.db') };
+  const script = `
+    const store = require('./server/db');
+    const mkDonor = (n) => store.db
+      .prepare("INSERT INTO donors (email, status) VALUES (?, 'active')")
+      .run(n + '@example.com').lastInsertRowid;
+    ${body}
+    store.db.close();
+  `;
+  const child = spawnSync(process.execPath, ['-e', script], {
+    cwd: path.resolve(__dirname, '..'),
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(child.status, 0, child.stderr);
+  return JSON.parse(child.stdout.trim().split('\n').pop());
+}
+
+test('invites gain delivery and expiry columns', (t) => {
+  const out = runInFreshDb(t, 'member-hub-expiry-', `
+    const donorId = mkDonor('a');
+    const invite = store.createInvite({ donorId, inviteId: 'silo-invite:1', inviteUrl: 'https://x/1', expiresAt: '2026-12-10T00:00:00.000Z' });
+    console.log(JSON.stringify(invite));
+  `);
+  assert.equal(out.expiresAt, '2026-12-10T00:00:00.000Z');
+  assert.equal(out.emailDeliveredBy, null);
+  assert.equal(out.emailDeliveryError, null);
+});
+
+test('recordInviteDelivery records who sent the invite', (t) => {
+  const out = runInFreshDb(t, 'member-hub-delivery-', `
+    const donorId = mkDonor('a');
+    const one = store.createInvite({ donorId, inviteId: 'silo-invite:1', inviteUrl: 'https://x/1' });
+    const two = store.createInvite({ donorId, inviteId: 'silo-invite:2', inviteUrl: 'https://x/2' });
+    const sent = store.recordInviteDelivery(one.id, { deliveredBy: 'server', markSent: true });
+    const failed = store.recordInviteDelivery(two.id, { deliveredBy: 'none', error: 'SMTP down' });
+    console.log(JSON.stringify({ sent, failed }));
+  `);
+  assert.equal(out.sent.emailDeliveredBy, 'server');
+  assert.ok(out.sent.emailSentAt);
+  assert.equal(out.sent.emailDeliveryError, null);
+  assert.equal(out.failed.emailDeliveredBy, 'none');
+  assert.equal(out.failed.emailDeliveryError, 'SMTP down');
+  assert.equal(out.failed.emailSentAt, null);
+});
+
+test('updateInviteLink replaces the link and expiry', (t) => {
+  const out = runInFreshDb(t, 'member-hub-link-', `
+    const donorId = mkDonor('a');
+    const invite = store.createInvite({ donorId, inviteId: 'silo-invite:1', inviteUrl: 'https://x/old', expiresAt: '2026-12-10T00:00:00.000Z' });
+    const updated = store.updateInviteLink(invite.id, { inviteUrl: 'https://x/new', expiresAt: '2026-12-20T00:00:00.000Z' });
+    console.log(JSON.stringify(updated));
+  `);
+  assert.equal(out.inviteUrl, 'https://x/new');
+  assert.equal(out.expiresAt, '2026-12-20T00:00:00.000Z');
+});
+
+test('invite resends are listed per member since a time', (t) => {
+  const out = runInFreshDb(t, 'member-hub-resends-', `
+    const a = mkDonor('a');
+    const b = mkDonor('b');
+    store.recordInviteResend(a);
+    store.recordInviteResend(a);
+    store.recordInviteResend(b);
+    const since = new Date(Date.now() - 3600 * 1000).toISOString();
+    const future = new Date(Date.now() + 3600 * 1000).toISOString();
+    console.log(JSON.stringify({
+      a: store.listInviteResendsSince(a, since),
+      b: store.listInviteResendsSince(b, since),
+      none: store.listInviteResendsSince(a, future),
+    }));
+  `);
+  assert.equal(out.a.length, 2);
+  assert.equal(out.b.length, 1);
+  assert.equal(out.none.length, 0);
+  assert.ok(!Number.isNaN(Date.parse(out.a[0])));
+});
