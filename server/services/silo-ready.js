@@ -19,6 +19,7 @@ const mediaServer = require('./media-server');
 const silo = require('./silo');
 const emailService = require('./email');
 const logger = require('../utils/logger');
+const { isComingFromPlex } = require('../utils/invite-email');
 const { hasAccessEntitlement } = require('../utils/donor-entitlements');
 const {
   getDonorById,
@@ -70,7 +71,12 @@ async function processSiloReadyEmails() {
       if (!username || !accounts.has(normalizeEmail(username))) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
-        await emailService.sendSiloReadyEmail({ to: donor.email || username, name: donor.name, username });
+        await emailService.sendSiloReadyEmail({
+          to: donor.email || username,
+          name: donor.name,
+          username,
+          comingFromPlex: isComingFromPlex(donor),
+        });
         // One email per member: settle every invite of theirs still waiting.
         invites
           .filter((item) => item.donorId === donor.id)

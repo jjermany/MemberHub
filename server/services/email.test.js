@@ -686,6 +686,40 @@ test('sendSiloReadyEmail tells the member their account is ready and how to sign
   assert.doesNotMatch(message.html, /\[object Object\]/);
 });
 
+test('ready email carries the welcome and highlights', async (t) => {
+  const messages = [];
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async (payload) => {
+      messages.push(payload);
+    },
+  });
+  const originalInfo = settingsState.getMediaServerInfo;
+  settingsState.getMediaServerInfo = () => ({ id: 'silo', label: 'Silo', appUrl: 'https://silo.example.com/' });
+  t.after(() => {
+    nodemailer.createTransport = originalCreateTransport;
+    settingsState.getMediaServerInfo = originalInfo;
+  });
+
+  await emailService.sendSiloReadyEmail({ to: 'jo@example.com', name: 'Jo', username: 'jo@example.com' }, SMTP_SETTINGS);
+  await emailService.sendSiloReadyEmail(
+    { to: 'jo@example.com', name: 'Jo', username: 'jo@example.com', comingFromPlex: true },
+    SMTP_SETTINGS
+  );
+
+  const [fresh, fromPlex] = messages;
+  for (const message of messages) {
+    for (const body of [message.text, message.html]) {
+      assert.match(body, /Request what’s missing/);
+      assert.match(body, /Watch Party/);
+    }
+  }
+  assert.match(fresh.text, /Silo is where you’ll watch/);
+  assert.doesNotMatch(fresh.text, /migrating from Plex/);
+  assert.match(fromPlex.text, /We’re migrating from Plex to Silo/);
+  assert.match(fromPlex.html, /Plex keeps working while you switch over/);
+});
+
 test('the Silo welcome shows the address the invite was bound to, not the contact address', async (t) => {
   const messages = [];
   const originalCreateTransport = nodemailer.createTransport;

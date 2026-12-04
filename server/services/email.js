@@ -751,13 +751,19 @@ function buildSiloInviteEmail({
 
 /**
  * Sent once a member has created their Silo account (see
- * services/silo-ready.js): their sign-in details and the apps again.
+ * services/silo-ready.js): the welcome and highlights (Silo's own invite
+ * email may be the first one they get), their sign-in details, and the apps.
  */
-async function sendSiloReadyEmail({ to, name, username }, overrideSettings) {
+async function sendSiloReadyEmail({ to, name, username, comingFromPlex = false }, overrideSettings) {
   const smtp = getSmtpConfig(overrideSettings);
   const mailer = createTransport(smtp);
   const info = activeMediaServerInfo();
-  const welcome = buildSiloWelcome({ serverUrl: info.appUrl, username: username || to, accountCreated: true });
+  const welcome = buildSiloWelcome({
+    serverUrl: info.appUrl,
+    username: username || to,
+    accountCreated: true,
+    comingFromPlex,
+  });
   const palette = getEmailTonePalette('success');
   const dashboardUrl = resolveDashboardUrl();
   const dashboardTextLine = buildDashboardAccessText(dashboardUrl);
@@ -768,6 +774,10 @@ async function sendSiloReadyEmail({ to, name, username }, overrideSettings) {
     `Hi ${name || 'there'},`,
     '',
     intro,
+    '',
+    welcome.intro,
+    '',
+    ...welcome.features.map((feature) => `- ${feature.title}: ${feature.text}`),
     '',
     ...siloSignInTextLines(welcome, ''),
     '',
@@ -781,6 +791,13 @@ async function sendSiloReadyEmail({ to, name, username }, overrideSettings) {
   ].join('\n');
 
   const bodyHtml =
+    `<p style="margin:0 0 16px;color:#334155;">${escapeHtml(welcome.intro)}</p>` +
+    welcome.features
+      .map(
+        (feature) =>
+          `<p style="margin:0 0 12px;"><strong>${escapeHtml(feature.title)}.</strong> ${escapeHtml(feature.text)}</p>`
+      )
+      .join('') +
     `<p style="${SILO_STEP_STYLE}">Sign in</p>` +
     siloSignInHtml(welcome, palette) +
     `<p style="${SILO_STEP_STYLE}">Get the app</p>` +
