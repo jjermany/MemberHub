@@ -1033,7 +1033,6 @@ const state = {
         }
       }
 
-      /** The "Welcome to Silo" card: features, app links, and how to sign in. */
       function formatResendTime(iso) {
         const date = new Date(iso);
         if (Number.isNaN(date.getTime())) return '';
@@ -1131,6 +1130,7 @@ const state = {
         });
       }
 
+      /** The "Welcome to Silo" card: features, app links, and how to sign in. */
       function renderSiloWelcome(welcome) {
         document.querySelectorAll('[data-silo-welcome]').forEach((card) => {
           card.replaceChildren();
