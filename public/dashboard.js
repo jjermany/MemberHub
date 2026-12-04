@@ -164,6 +164,11 @@ const state = {
       const dashboardSetupLink = document.getElementById('dashboard-setup-link');
       const changePasswordButton = document.getElementById('change-password-button');
       const onboardingPanel = document.getElementById('onboarding-panel');
+      const siloInvitePanel = document.getElementById('silo-invite-panel');
+      const siloInviteMessage = document.getElementById('silo-invite-message');
+      const siloInviteResend = document.getElementById('silo-invite-resend');
+      const siloInviteStatus = document.getElementById('silo-invite-status');
+      const siloInviteState = { resending: false, message: '', tone: '', timer: null };
       const stepAccount = document.getElementById('step-account');
       const stepEmail = document.getElementById('step-email');
       const stepSubscription = document.getElementById('step-subscription');
@@ -1029,6 +1034,103 @@ const state = {
       }
 
       /** The "Welcome to Silo" card: features, app links, and how to sign in. */
+      function formatResendTime(iso) {
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return '';
+        const sameDay = date.toDateString() === new Date().toDateString();
+        return sameDay
+          ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          : date.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+      }
+
+      // The pending Silo invite panel on the Setup tab; hidden without one.
+      function renderSiloInvite(invite) {
+        if (!siloInvitePanel) return;
+        if (siloInviteState.timer) {
+          window.clearTimeout(siloInviteState.timer);
+          siloInviteState.timer = null;
+        }
+        if (!invite) {
+          siloInvitePanel.hidden = true;
+          siloInviteState.message = '';
+          return;
+        }
+        siloInvitePanel.hidden = false;
+        const sender =
+          invite.sentBy === 'silo' ? 'Silo' : invite.sentBy === 'member_hub' ? getBrandName() : '';
+        siloInviteMessage.textContent = sender
+          ? `Check your inbox for an invitation from ${sender}, sent to ${invite.sentTo}.`
+          : `Check your inbox for your invitation, sent to ${invite.sentTo}.`;
+
+        const limitedUntil = invite.resendAvailableAt;
+        siloInviteResend.disabled = siloInviteState.resending || Boolean(limitedUntil);
+        siloInviteStatus.className = 'status-text';
+        if (siloInviteState.tone) siloInviteStatus.classList.add(siloInviteState.tone);
+        siloInviteStatus.replaceChildren();
+        const parts = [];
+        if (siloInviteState.message) parts.push(siloInviteState.message);
+        if (limitedUntil) {
+          parts.push(`You can resend again at ${formatResendTime(limitedUntil)}. Still stuck?`);
+        }
+        siloInviteStatus.append(parts.join(' '));
+        if (limitedUntil) {
+          const support = document.createElement('a');
+          support.href = '#dashboard-tab-support';
+          support.textContent = 'Contact Support';
+          support.addEventListener('click', (event) => {
+            event.preventDefault();
+            setActiveDashboardTab('support');
+            const supportTab = document.getElementById('dashboard-tab-support');
+            if (supportTab) supportTab.focus();
+          });
+          siloInviteStatus.append(' ', support, '.');
+          // Enable the button again once the wait is over.
+          const waitMs = Date.parse(limitedUntil) - Date.now();
+          if (waitMs > 0 && waitMs < 2 ** 31 - 1) {
+            siloInviteState.timer = window.setTimeout(() => {
+              if (state.data && state.data.siloInvite === invite) {
+                state.data.siloInvite = { ...invite, resendAvailableAt: null };
+                renderSiloInvite(state.data.siloInvite);
+              }
+            }, waitMs + 1000);
+          }
+        }
+      }
+
+      if (siloInviteResend) {
+        siloInviteResend.addEventListener('click', async () => {
+          if (siloInviteResend.disabled) return;
+          siloInviteState.resending = true;
+          siloInviteState.message = 'Sending a new invitation…';
+          siloInviteState.tone = 'info';
+          renderSiloInvite(state.data && state.data.siloInvite);
+          try {
+            const response = await sessionFetch('/api/customer/invite/resend', { method: 'POST' });
+            const payload = (await readJsonResponse(response)) || {};
+            updateSessionTokenFromResponse(payload);
+            if (response.ok) {
+              siloInviteState.message = payload.message || '';
+              siloInviteState.tone = 'success';
+              if (state.data) state.data.siloInvite = payload.siloInvite || null;
+            } else {
+              siloInviteState.message = payload.error || 'We couldn’t resend your invitation.';
+              siloInviteState.tone = 'error';
+              if (response.status === 429 && state.data && state.data.siloInvite && payload.resendAvailableAt) {
+                siloInviteState.message = '';
+                siloInviteState.tone = '';
+                state.data.siloInvite = { ...state.data.siloInvite, resendAvailableAt: payload.resendAvailableAt };
+              }
+            }
+          } catch (err) {
+            siloInviteState.message = 'We couldn’t resend your invitation. Try again in a few minutes.';
+            siloInviteState.tone = 'error';
+          } finally {
+            siloInviteState.resending = false;
+            renderSiloInvite(state.data && state.data.siloInvite);
+          }
+        });
+      }
+
       function renderSiloWelcome(welcome) {
         document.querySelectorAll('[data-silo-welcome]').forEach((card) => {
           card.replaceChildren();
@@ -2705,6 +2807,7 @@ const state = {
         renderAnnouncementBanner(announcementPayload);
         renderOverseerrIntegration(data && data.integrations);
         renderSiloWelcome(data && data.authenticated ? data.siloWelcome : null);
+        renderSiloInvite(data && data.authenticated ? data.siloInvite : null);
 
         if (!data || !data.authenticated) {
           loginPanel.classList.remove('hidden');

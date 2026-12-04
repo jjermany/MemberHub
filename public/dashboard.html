@@ -719,6 +719,12 @@
               hidden
             >
               <div class="section-intro"><span class="workspace-eyebrow">Stay connected</span><h1>Setup & access</h1><p>Connect your Plex account and review your access options.</p></div>
+              <article id="silo-invite-panel" class="surface" aria-labelledby="silo-invite-title" data-keep-plex hidden>
+                <h2 id="silo-invite-title" class="section-title">Your invitation</h2>
+                <p id="silo-invite-message" class="muted"></p>
+                <button id="silo-invite-resend" type="button" class="button-secondary">Didn't get it? Resend</button>
+                <p id="silo-invite-status" class="status-text" role="status" aria-live="polite"></p>
+              </article>
               <article id="onboarding-panel" class="surface onboarding hidden">
                 <h2 class="section-title">Complete your access setup</h2>
                 <p class="muted">
@@ -1027,6 +1033,6 @@
     <script src="/ui-state.js?v=libraries-20261203"></script>
     <script src="/media-server.js?v=silo-note-20261203"></script>
     <script src="/library-picker.js?v=libraries-20261203"></script>
-    <script src="/dashboard.js?v=silo-intro-20261203"></script>
+    <script src="/dashboard.js?v=silo-resend-20261204"></script>
   </body>
 </html>

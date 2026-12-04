@@ -33,6 +33,7 @@ const {
   createDonorPasswordResetToken,
   getRecentEvents,
   createInvite,
+  recordInviteDelivery,
 } = require('../db');
 const { hashPasswordSync, verifyPasswordSync } = require('../utils/passwords');
 const { totp } = require('../utils/totp');
@@ -62,6 +63,7 @@ function resetDatabase() {
     DELETE FROM email_verification_tokens;
     DELETE FROM password_reset_tokens;
     DELETE FROM donor_two_factor_recovery_codes;
+    DELETE FROM invite_resends;
   `);
 }
 
@@ -994,7 +996,7 @@ test('dashboard continues the six-step supporter onboarding journey', () => {
     /id="dashboard-tabpanel-settings"[\s\S]*id="libraries-card"[\s\S]*id="password-panel"/
   );
   assert.match(html, /id="libraries-card-status" class="status-text" role="status"/);
-  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-intro-20261203/);
+  assert.match(html, /\/library-picker\.js\?v=libraries-20261203[\s\S]*\/dashboard\.js\?v=silo-resend-20261204/);
   const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.js'), 'utf8');
   // Picks save through the customer API; a trial refused for missing picks
   // sends the member to the library step instead of showing an error.
@@ -1600,4 +1602,190 @@ test('courtesy Silo invite skips our email when Silo sent it', async (t) => {
   assert.equal(stored.email_delivered_by, 'server');
   assert.equal(stored.expires_at, '2026-12-10T00:00:00.000Z');
   assert.ok(stored.email_sent_at);
+});
+
+/**
+ * A signed-in Silo member with a pending Silo invite. `invitation` is what
+ * Silo reports for it (an Error makes the lookup fail).
+ */
+async function siloMemberWithPendingInvite(t, client, { invitation = { status: 'pending' }, lookupDelayMs = 0 } = {}) {
+  const siloService = require('../services/silo');
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const calls = { resend: 0, invitation };
+  const stubs = {
+    getInvitation: async () => {
+      if (lookupDelayMs) await new Promise((resolve) => setTimeout(resolve, lookupDelayMs));
+      if (calls.invitation instanceof Error) throw calls.invitation;
+      return calls.invitation;
+    },
+    resendInvite: async (inviteId) => {
+      calls.resend += 1;
+      return {
+        inviteId,
+        inviteUrl: 'https://silo.example.com/invite#fresh',
+        hasClaimLink: true,
+        status: 'pending',
+        invitedAt: new Date().toISOString(),
+        sharedLibraries: [],
+        deliveryStatus: 'sent',
+        expiresAt: '2026-12-17T00:00:00.000Z',
+      };
+    },
+  };
+  Object.entries(stubs).forEach(([key, value]) => {
+    const original = siloService[key];
+    siloService[key] = value;
+    t.after(() => {
+      siloService[key] = original;
+    });
+  });
+  const donor = await signedInMember(client, { email: 'm@example.com', status: 'active', plexAccountId: null, plexEmail: null });
+  const invite = createInvite({
+    donorId: donor.id,
+    inviteId: 'silo-invite:77',
+    inviteUrl: 'https://silo.example.com/invite#old',
+    recipientEmail: donor.email,
+  });
+  return { donor, invite, calls };
+}
+
+function seedInviteResends(donorId, isoTimes) {
+  const insert = db.prepare('INSERT INTO invite_resends (donor_id, created_at) VALUES (?, ?)');
+  isoTimes.forEach((iso) => insert.run(donorId, iso));
+}
+
+test('session shows the pending Silo invite', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { invite } = await siloMemberWithPendingInvite(t, client);
+    recordInviteDelivery(invite.id, { deliveredBy: 'server', markSent: true });
+    const body = await (await client.request('/customer/session')).json();
+    assert.deepEqual(body.siloInvite, { sentTo: 'm@example.com', sentBy: 'silo', resendAvailableAt: null });
+  });
+});
+
+test('session has no pending Silo invite once the ready email went out or on Plex', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { invite } = await siloMemberWithPendingInvite(t, client);
+    db.prepare('UPDATE invites SET ready_email_sent_at = CURRENT_TIMESTAMP WHERE id = ?').run(invite.id);
+    let body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloInvite, null);
+
+    db.prepare('UPDATE invites SET ready_email_sent_at = NULL WHERE id = ?').run(invite.id);
+    settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+    body = await (await client.request('/customer/session')).json();
+    assert.equal(body.siloInvite, null);
+  });
+});
+
+test('member resend sends a fresh invitation', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { donor, calls } = await siloMemberWithPendingInvite(t, client);
+    const response = await client.post('/customer/invite/resend');
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(
+      body.message,
+      'We asked Silo to send a new invitation to m@example.com. It should arrive within a few minutes.'
+    );
+    assert.equal(calls.resend, 1);
+    assert.equal(body.siloInvite.sentBy, 'silo');
+    assert.ok(Date.parse(body.siloInvite.resendAvailableAt) > Date.now(), 'the button waits 2 minutes');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM invite_resends WHERE donor_id = ?').get(donor.id).n, 1);
+  });
+});
+
+test('member resend twice within 2 minutes is refused', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { calls } = await siloMemberWithPendingInvite(t, client);
+    assert.equal((await client.post('/customer/invite/resend')).status, 200);
+    const second = await client.post('/customer/invite/resend');
+    assert.equal(second.status, 429);
+    const body = await second.json();
+    assert.ok(body.error);
+    const waitMs = Date.parse(body.resendAvailableAt) - Date.now();
+    assert.ok(waitMs > 60 * 1000 && waitMs <= 2 * 60 * 1000, `waits about 2 minutes, got ${waitMs}ms`);
+    assert.equal(calls.resend, 1);
+  });
+});
+
+test('member resend requests sent at the same time reach Silo once', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { calls } = await siloMemberWithPendingInvite(t, client, { lookupDelayMs: 50 });
+    const responses = await Promise.all([
+      client.post('/customer/invite/resend'),
+      client.post('/customer/invite/resend'),
+    ]);
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 429]);
+    assert.equal(calls.resend, 1);
+  });
+});
+
+test('fourth resend within 24 hours is refused', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { donor, calls } = await siloMemberWithPendingInvite(t, client);
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    seedInviteResends(donor.id, [hourAgo, hourAgo, hourAgo]);
+    const response = await client.post('/customer/invite/resend');
+    assert.equal(response.status, 429);
+    const body = await response.json();
+    const expected = Date.parse(hourAgo) + 24 * 60 * 60 * 1000;
+    assert.equal(Date.parse(body.resendAvailableAt), expected);
+    assert.equal(calls.resend, 0);
+    const session = await (await client.request('/customer/session')).json();
+    assert.equal(session.siloInvite.resendAvailableAt, body.resendAvailableAt);
+  });
+});
+
+test('failed resend does not use up the limit', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { calls } = await siloMemberWithPendingInvite(t, client, { invitation: new Error('down') });
+    const failed = await client.post('/customer/invite/resend');
+    assert.equal(failed.status, 502);
+    assert.equal((await failed.json()).error, "We couldn't reach the server. Try again in a few minutes.");
+    calls.invitation = { status: 'pending' };
+    const retried = await client.post('/customer/invite/resend');
+    assert.equal(retried.status, 200);
+    assert.equal(calls.resend, 1);
+  });
+});
+
+test('member resend of a revoked invitation is refused', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { calls } = await siloMemberWithPendingInvite(t, client, { invitation: { status: 'revoked' } });
+    const response = await client.post('/customer/invite/resend');
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, "This invitation can't be resent. Contact Support and we'll help.");
+    assert.equal(calls.resend, 0);
+  });
+});
+
+test('the Setup tab has a hidden pending Silo invite panel with a resend button', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.html'), 'utf8');
+  assert.match(
+    html,
+    /id="dashboard-tabpanel-plex"[\s\S]*?class="section-intro"[\s\S]*?<article id="silo-invite-panel" class="surface"[^>]*\bhidden>/
+  );
+  assert.match(html, /<button id="silo-invite-resend" type="button" class="button-secondary">Didn't get it\? Resend<\/button>/);
+  assert.match(html, /id="silo-invite-status" class="status-text" role="status"/);
+  const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.js'), 'utf8');
+  assert.match(js, /sessionFetch\('\/api\/customer\/invite\/resend', \{ method: 'POST' \}\)/);
+  assert.match(js, /renderSiloInvite\(data && data\.authenticated \? data\.siloInvite : null\)/);
+  assert.match(js, /support\.href = '#dashboard-tab-support'/);
 });

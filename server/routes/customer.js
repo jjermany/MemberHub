@@ -46,6 +46,8 @@ const {
   listSupportRequests,
   getSupportThreadForDonor,
   startDonorTrial,
+  recordInviteResend,
+  listInviteResendsSince,
 } = require('../db');
 const settingsStore = require('../state/settings');
 const { getBranding } = require('../utils/branding');
@@ -83,6 +85,8 @@ const plexOAuth = require('../services/plex-oauth');
 const plexService = require('../services/media-server');
 const memberLibraries = require('../services/member-libraries');
 const memberInvites = require('../services/member-invites');
+const silo = require('../services/silo');
+const { resendSiloInvite } = require('../services/invite-resend');
 const {
   ensureSessionToken,
   hasValidSessionToken,
@@ -587,6 +591,57 @@ function siloUsernameFor(donor) {
   return (siloInvite && siloInvite.recipientEmail) || donor.email || '';
 }
 
+const INVITE_RESEND_SPACING_MS = 2 * 60 * 1000;
+const INVITE_RESEND_WINDOW_MS = 24 * 60 * 60 * 1000;
+const INVITE_RESEND_DAILY_LIMIT = 3;
+
+/**
+ * When the member may resend their invite again, as an ISO time, or null when
+ * they may resend now: at least 2 minutes apart, at most 3 in 24 hours.
+ */
+function inviteResendAvailableAt(donorId, now = Date.now()) {
+  const recent = listInviteResendsSince(
+    donorId,
+    new Date(now - INVITE_RESEND_WINDOW_MS).toISOString()
+  );
+  let availableAt = 0;
+  if (recent.length > 0) {
+    availableAt = Date.parse(recent[0]) + INVITE_RESEND_SPACING_MS;
+  }
+  if (recent.length >= INVITE_RESEND_DAILY_LIMIT) {
+    availableAt = Math.max(
+      availableAt,
+      Date.parse(recent[INVITE_RESEND_DAILY_LIMIT - 1]) + INVITE_RESEND_WINDOW_MS
+    );
+  }
+  return availableAt > now ? new Date(availableAt).toISOString() : null;
+}
+
+/**
+ * The member's pending Silo invite, from stored data only (no Silo call), or
+ * null once the "you're all set" email has gone out.
+ */
+function buildSiloInviteStatus(donor) {
+  if (!donor || !donor.id || plexService.getProviderId() !== 'silo') {
+    return null;
+  }
+  const invite = getLatestActiveInviteForDonor(donor.id);
+  if (!invite || !silo.isSiloInviteId(invite.plexInviteId) || invite.readyEmailSentAt !== null) {
+    return null;
+  }
+  const sentBy =
+    invite.emailDeliveredBy === 'server'
+      ? 'silo'
+      : invite.emailDeliveredBy === 'member_hub'
+      ? 'member_hub'
+      : null;
+  return {
+    sentTo: invite.recipientEmail || donor.email,
+    sentBy,
+    resendAvailableAt: inviteResendAvailableAt(donor.id),
+  };
+}
+
 function buildDashboardResponse({
   donor,
   invite,
@@ -704,6 +759,7 @@ function buildDashboardResponse({
           comingFromPlex: isComingFromPlex(donor),
         })
       : null,
+    siloInvite: onSilo ? buildSiloInviteStatus(donor) : null,
     integrations: {
       // Silo's apps have requests built in, so Overseerr is not offered.
       overseerr: {
@@ -2374,6 +2430,64 @@ router.post(
         nextInviteAvailableAt,
       })
     );
+  })
+);
+
+const INVITE_RESEND_LIMITED_MESSAGE =
+  "You've asked for a new invitation recently. Please wait before trying again.";
+const INVITE_RESEND_FAILURES = {
+  already_has_access: [409, 'Your Silo account is already set up. Open Silo and sign in with your email.'],
+  revoked: [403, "This invitation can't be resent. Contact Support and we'll help."],
+  not_eligible: [403, "This invitation can't be resent. Contact Support and we'll help."],
+  unreachable: [502, "We couldn't reach the server. Try again in a few minutes."],
+  no_invite: [404, "There's no pending invitation to resend."],
+};
+// Donors with a resend under way, so two clicks never both reach Silo.
+const inviteResendsInFlight = new Set();
+
+router.post(
+  '/invite/resend',
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    const donor = req.customer.donor;
+    const resendAvailableAt = inviteResendAvailableAt(donor.id);
+    if (resendAvailableAt || inviteResendsInFlight.has(donor.id)) {
+      return res.status(429).json({ error: INVITE_RESEND_LIMITED_MESSAGE, resendAvailableAt });
+    }
+
+    inviteResendsInFlight.add(donor.id);
+    let result;
+    try {
+      result = await resendSiloInvite(donor, { actor: 'member' });
+      const sent = result.outcome === 'resent' || result.outcome === 'reissued';
+      if (sent && (result.deliveredBy === 'server' || result.deliveredBy === 'member_hub')) {
+        recordInviteResend(donor.id);
+      }
+    } finally {
+      inviteResendsInFlight.delete(donor.id);
+    }
+
+    const { outcome, deliveredBy, email } = result;
+    if (outcome === 'resent' || outcome === 'reissued') {
+      if (deliveredBy === 'server' || deliveredBy === 'member_hub') {
+        const message =
+          deliveredBy === 'server'
+            ? `We asked Silo to send a new invitation to ${email}. It should arrive within a few minutes.`
+            : `We sent a new invitation to ${email}. It should arrive within a few minutes.`;
+        return res.json({ message, siloInvite: buildSiloInviteStatus(donor) });
+      }
+      if (result.error) {
+        return res.status(502).json({
+          error: "We couldn't send the email. Try again in a few minutes, or contact Support.",
+        });
+      }
+      // Re-issued, but Silo says the account already exists, so nothing was sent.
+      const [status, error] = INVITE_RESEND_FAILURES.already_has_access;
+      return res.status(status).json({ error });
+    }
+    const [status, error] =
+      INVITE_RESEND_FAILURES[outcome] || INVITE_RESEND_FAILURES.unreachable;
+    return res.status(status).json({ error });
   })
 );
 
