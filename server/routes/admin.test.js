@@ -2734,3 +2734,44 @@ test('moving members passes the chosen subscriber ids to the move', async (t) =>
   assert.equal(response.status, 200);
   assert.deepEqual(calls, [{ target: 'silo', options: { donorIds: [4, 7] } }]);
 });
+
+async function postSiloInvite(t, shares) {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const donor = createDonor({ email: 'moved@example.com', name: 'Moved Member', status: 'active' });
+  let created = false;
+  stubModule(t, siloLibraryService, 'isConfigured', () => true);
+  stubModule(t, siloLibraryService, 'listUsers', async () => []);
+  stubModule(t, siloLibraryService, 'getCurrentPlexShares', async () => ({ success: true, shares }));
+  stubModule(t, siloLibraryService, 'createInvite', async () => {
+    created = true;
+    throw new Error('should not create an invite');
+  });
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/invite`, {
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  return { response, body: await response.json(), created: () => created };
+}
+
+test('Silo invite for a member with a pending Silo invitation names Silo', async (t) => {
+  const { response, body, created } = await postSiloInvite(t, [
+    { id: 'invitation:1', emails: ['moved@example.com'], userIds: [], status: 'pending', pending: true },
+  ]);
+  assert.equal(response.status, 200);
+  assert.equal(body.info, true);
+  assert.match(body.message, /Silo invite is already pending/);
+  assert.doesNotMatch(body.message, /Plex/);
+  assert.equal(created(), false);
+});
+
+test('Silo invite for a member who already has a Silo account names Silo', async (t) => {
+  const { response, body, created } = await postSiloInvite(t, [
+    { id: 'silo:7', emails: ['moved@example.com'], userIds: ['silo:7'], status: 'accepted', pending: false },
+  ]);
+  assert.equal(response.status, 400);
+  assert.equal(body.error, 'User already has Silo access.');
+  assert.equal(created(), false);
+});

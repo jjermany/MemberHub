@@ -2511,9 +2511,15 @@ router.post(
       return res.status(400).json({ error: 'Subscriber is missing email' });
     }
 
+    const serverLabel = plexService.getProviderInfo().label;
+    // Plex emails its own accept link; for other servers Member Hub sent it.
+    const alreadyPendingMessage = plexService.sendsOwnInviteEmail()
+      ? `A ${serverLabel} invite is already pending for this user. ${serverLabel} will send them an email with the accept link.`
+      : `A ${serverLabel} invite is already pending for this user, so a new one was not sent. They can accept it from the link in their invite email.`;
+
     if (!plexService.isConfigured()) {
       return res.status(400).json({
-        error: 'Configure Plex settings before sending invites.',
+        error: `Configure ${serverLabel} settings before sending invites.`,
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2521,7 +2527,7 @@ router.post(
     const normalizedStatus = normalizeValue(donor.status || '');
     if (!hasAccessEntitlement(donor)) {
       return res.status(403).json({
-        error: `Only subscribers with paid, trial, or courtesy access can receive Plex invites (current status: ${normalizedStatus || 'unknown'}).`,
+        error: `Only subscribers with paid, trial, or courtesy access can receive ${serverLabel} invites (current status: ${normalizedStatus || 'unknown'}).`,
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2533,7 +2539,7 @@ router.post(
 
     if (annotatedForCheck.plexShared) {
       return res.status(400).json({
-        error: 'User already has Plex access.',
+        error: `User already has ${serverLabel} access.`,
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2545,7 +2551,7 @@ router.post(
       const { donors: refreshedDonors, plexContext: refreshedContext } = await buildDonorListWithPlex();
       const refreshedDonor = refreshedDonors.find((item) => item.id === donor.id) || null;
       return res.status(200).json({
-        message: 'A Plex invite is already pending for this user. Plex will send them an email with the accept link.',
+        message: alreadyPendingMessage,
         info: true,
         donor: refreshedDonor,
         plex: { configured: refreshedContext.configured, error: refreshedContext.error },
@@ -2582,7 +2588,7 @@ router.post(
         const { donors: refreshedDonors, plexContext: refreshedContext } = await buildDonorListWithPlex();
         const refreshedDonor = refreshedDonors.find((item) => item.id === donor.id) || null;
         return res.status(200).json({
-          message: 'A Plex invite is already pending for this user. Plex will send them an email with the accept link.',
+          message: alreadyPendingMessage,
           info: true,
           donor: refreshedDonor,
           plex: { configured: refreshedContext.configured, error: refreshedContext.error },
@@ -2596,7 +2602,7 @@ router.post(
         ...inviteEmailDiagnostics,
       });
       return res.status(502).json({
-        error: err && err.message ? `Plex invite failed: ${err.message}` : 'Failed to create Plex invite',
+        error: err && err.message ? `${serverLabel} invite failed: ${err.message}` : `Failed to create ${serverLabel} invite`,
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2614,7 +2620,6 @@ router.post(
       createdBy: 'admin',
     });
 
-    const serverLabel = plexService.getProviderInfo().label;
     let inviteEmailError = null;
     if (
       !plexService.sendsOwnInviteEmail() &&
