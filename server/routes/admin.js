@@ -50,7 +50,7 @@ const plexProvider = require('../services/plex');
 const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
 const mediaMigration = require('../services/media-migration');
-const { emailInviteLink, isComingFromPlex } = require('../utils/invite-email');
+const { emailInviteLinkOrThrow, isComingFromPlex } = require('../utils/invite-email');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
@@ -367,20 +367,6 @@ async function buildDonorListWithPlex() {
   const plexContext = await loadPlexContext({ logContext: 'admin dashboard' });
   const annotatedDonors = donors.map((donor) => annotateDonorWithPlex(donor, plexContext));
   return { donors: annotatedDonors, plexContext };
-}
-
-/**
- * Emails a member their invite link for deliverInviteEmail, which records a
- * thrown error as the delivery failure.
- */
-async function sendInviteLinkOrThrow(donor, inviteRecord, serverLabel) {
-  if (!inviteRecord.inviteUrl) {
-    throw new Error(`${serverLabel} returned no invite link to email`);
-  }
-  const error = await emailInviteLink(donor, inviteRecord);
-  if (error) {
-    throw new Error(error);
-  }
 }
 
 async function createTrialExtensionInvite(donor) {
@@ -2681,7 +2667,7 @@ router.post(
       created: plexInvite,
       sendOwnEmail: plexService.sendsOwnInviteEmail()
         ? null
-        : () => sendInviteLinkOrThrow(donor, inviteRecord, serverLabel),
+        : () => emailInviteLinkOrThrow(donor, inviteRecord, { serverLabel }),
     });
     const inviteEmailError = delivery.error;
     if (inviteEmailError) {

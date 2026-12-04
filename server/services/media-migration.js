@@ -27,7 +27,7 @@ const settingsStore = require('../state/settings');
 const logger = require('../utils/logger');
 const { hasAccessEntitlement } = require('../utils/donor-entitlements');
 const { annotateDonorWithPlex, loadPlexContext } = require('../utils/plex');
-const { emailInviteLink } = require('../utils/invite-email');
+const { emailInviteLinkOrThrow } = require('../utils/invite-email');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
 const { listDonorsWithDetails, createInvite: createInviteRecord, logEvent } = require('../db');
 
@@ -192,15 +192,11 @@ async function inviteDonor(donor, { id, label, provider }) {
     created,
     sendOwnEmail: mediaServer.sendsOwnInviteEmail(id)
       ? null
-      : async () => {
-          if (!record.inviteUrl) {
-            throw new Error(`${label} returned no invite link to email`);
-          }
-          const emailError = await emailInviteLink(donor, record, {
+      : () =>
+          emailInviteLinkOrThrow(donor, record, {
+            serverLabel: label,
             comingFromPlex: sourceId === 'plex',
-          });
-          if (emailError) throw new Error(emailError);
-        },
+          }),
   });
   const serverEmailed = deliveredBy === 'server' && !mediaServer.sendsOwnInviteEmail(id);
   return { outcome: 'invited', emailError: error, serverEmailed };

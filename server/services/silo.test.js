@@ -570,9 +570,21 @@ test('resendInvite returns the new link and delivery status', async () => {
     assert.equal(result.inviteUrl, `${BASE}/invite#new`);
     assert.equal(result.deliveryStatus, 'sent');
     assert.equal(result.expiresAt, '2026-12-17T00:00:00.000Z');
+    assert.equal(result.hasClaimLink, true);
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, `${BASE}/api/v2/admin/invitations/42/resend`);
   assert.equal(calls[0].options.method, 'POST');
   assert.equal('delivery' in JSON.parse(calls[0].options.body), false);
+});
+
+test('resendInvite flags a response without a claim link', async () => {
+  await withMockedFetch(async () => jsonResponse(201, {
+    invitation: { id: '42', status: 'pending' },
+    delivery_status: 'sent',
+  }), async (silo) => {
+    const result = await silo.resendInvite('silo-invite:42');
+    assert.equal(result.hasClaimLink, false);
+    assert.equal(result.inviteUrl, `${BASE}/`);
+  });
 });

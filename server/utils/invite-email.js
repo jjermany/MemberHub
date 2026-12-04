@@ -36,4 +36,19 @@ async function emailInviteLink(donor, invite, options = {}) {
   }
 }
 
-module.exports = { emailInviteLink, isComingFromPlex };
+/**
+ * emailInviteLink for deliverInviteEmail, which records a thrown error as the
+ * delivery failure. `serverLabel` names the server in the missing-link error.
+ */
+async function emailInviteLinkOrThrow(donor, invite, options = {}) {
+  const { serverLabel = 'The media server', ...emailOptions } = options;
+  if (!invite.inviteUrl) {
+    throw new Error(`${serverLabel} returned no invite link to email`);
+  }
+  const error = await emailInviteLink(donor, invite, emailOptions);
+  if (error) {
+    throw new Error(error);
+  }
+}
+
+module.exports = { emailInviteLink, emailInviteLinkOrThrow, isComingFromPlex };

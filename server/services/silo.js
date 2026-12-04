@@ -374,6 +374,8 @@ function mapInvitationResponse(data, baseUrl) {
   return {
     inviteId: invitation.id == null ? null : `${INVITE_ID_PREFIX}${invitation.id}`,
     inviteUrl: data && data.claim_url ? String(data.claim_url) : `${baseUrl}/`,
+    // False when Silo sent no claim link and inviteUrl is only the server root.
+    hasClaimLink: Boolean(data && data.claim_url),
     sharedLibraries: Array.isArray(invitation.library_ids)
       ? invitation.library_ids.map((id) => ({ id: String(id) }))
       : [],
