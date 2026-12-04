@@ -348,6 +348,20 @@ test('Silo unreachable: nothing sent', async (t) => {
   assert.equal(getInviteById(invite.id).inviteUrl, OLD_URL);
 });
 
+for (const status of [null, 'paused']) {
+  test(`an invitation with an unrecognised status (${status}) is unreachable and sends nothing`, async (t) => {
+    const { donor, invite, calls } = setup(t, { invitation: { status } });
+
+    const result = await resendSiloInvite(donor, { actor: 'admin' });
+
+    assert.equal(result.outcome, 'unreachable');
+    assert.equal(calls.resend, 0);
+    assert.equal(calls.create.length, 0);
+    assert.equal(calls.emails.length, 0);
+    assert.equal(getInviteById(invite.id).revokedAt, null);
+  });
+}
+
 test('no Silo invite on record: no_invite', async (t) => {
   const { donor, invite, calls } = setup(t, { invitation: { status: 'pending' } });
   db.prepare('UPDATE invites SET plex_invite_id = ? WHERE id = ?').run('plex-123', invite.id);

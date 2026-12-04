@@ -540,7 +540,8 @@ async function getInvitation(inviteId, overrideSettings) {
   }
   const data = await readJson(response);
   return {
-    status: data.status || 'pending',
+    // Never guessed: a missing status is not 'pending'.
+    status: data.status || null,
     expiresAt: data.expires_at || null,
     email: data.email || '',
   };

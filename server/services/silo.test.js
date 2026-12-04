@@ -544,6 +544,13 @@ test('getInvitation reads the invitation status', async () => {
   });
 });
 
+test('getInvitation does not guess a missing status', async () => {
+  await withMockedFetch(async () => jsonResponse(200, { id: '42', email: 'm@example.com' }), async (silo) => {
+    const result = await silo.getInvitation('silo-invite:42');
+    assert.equal(result.status, null);
+  });
+});
+
 test('getInvitation returns null when the invitation is gone', async () => {
   await withMockedFetch(async () => jsonResponse(404, { title: 'Not Found', status: 404 }), async (silo) => {
     assert.equal(await silo.getInvitation('silo-invite:42'), null);

@@ -147,14 +147,17 @@ async function resendSiloInvite(donor, { actor } = {}) {
   }
 
   let outcome;
-  const status = state ? state.status : null;
+  // A null state means Silo no longer has the invitation; a state without a
+  // recognised status is treated as unreachable below.
+  const gone = state === null || state === undefined;
+  const status = gone ? null : state.status;
   if (status === 'pending') {
     outcome = await resendPending(donor, invite);
   } else if (status === 'accepted') {
     return result('already_has_access');
   } else if (status === 'revoked' && actor !== 'admin') {
     return result('revoked');
-  } else if (status === null || status === 'expired' || status === 'revoked') {
+  } else if (gone || status === 'expired' || status === 'revoked') {
     outcome = await reissue(donor, invite, actor);
   } else {
     return unreachable(donor, new Error(`Unexpected Silo invitation status: ${status}`));
