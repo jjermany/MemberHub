@@ -3219,7 +3219,10 @@ function describeAdminResend(result) {
       message: `${prefix}${sender} emailed a new invite link to ${email}.`,
     };
   }
-  return { status: 400, message: 'No active invite to resend.' };
+  if (outcome === 'no_invite') {
+    return { status: 400, message: 'No active invite to resend.' };
+  }
+  throw new Error(`Unexpected invite resend outcome: ${outcome}`);
 }
 
 router.post(
@@ -3236,7 +3239,7 @@ router.post(
 
     if (plexService.getProviderId() === 'silo') {
       if (!invite) {
-        return res.status(400).json({ error: 'No active invite to email' });
+        return res.status(400).json({ error: 'No active invite to resend.' });
       }
       if (siloProvider.isSiloInviteId(invite.plexInviteId)) {
         const result = await resendSiloInvite(donor, { actor: 'admin' });

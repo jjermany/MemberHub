@@ -2971,3 +2971,17 @@ test('admin resend of a Plex invite keeps today\'s behaviour', async (t) => {
   assert.equal(emails.length, 1);
   assert.equal(emails[0].inviteUrl, 'https://old.example.com/invite#old');
 });
+
+test('admin resend with Silo active and no active invite', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const donor = createDonor({ email: 'none@example.com', name: 'None', status: 'active' });
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/email`, {
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'No active invite to resend.');
+});
