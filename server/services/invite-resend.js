@@ -15,10 +15,11 @@ const {
   createInvite: createInviteRecord,
   revokeInvite,
   getLatestActiveInviteForDonor,
+  recordInviteDelivery,
   logEvent,
 } = require('../db');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
-const { emailInviteLinkOrThrow, isComingFromPlex } = require('../utils/invite-email');
+const { emailInviteLinkOrThrow } = require('../utils/invite-email');
 const { hasAccessEntitlement } = require('../utils/donor-entitlements');
 const logger = require('../utils/logger');
 
@@ -59,10 +60,7 @@ async function resendPending(donor, invite) {
     providerId: 'silo',
     created: resent,
     sendOwnEmail: () =>
-      emailInviteLinkOrThrow(donor, updated, {
-        serverLabel: 'Silo',
-        comingFromPlex: isComingFromPlex(donor),
-      }),
+      emailInviteLinkOrThrow(donor, updated, { serverLabel: 'Silo' }),
   });
   return result('resent', { ...delivery, email: recipientOf(donor, updated) });
 }
@@ -101,6 +99,19 @@ async function reissue(donor, invite, actor) {
     createdBy: actor === 'admin' ? 'admin' : 'subscriber',
     expiresAt: (created && created.expiresAt) || null,
   });
+  // Without a claim link the email would only point at the server root. If
+  // Silo emailed the member its own link that is fine; otherwise send nothing.
+  if (
+    providerId === 'silo' &&
+    created &&
+    created.hasClaimLink === false &&
+    created.deliveryStatus !== 'sent'
+  ) {
+    const error = 'Silo returned no invite link to email';
+    recordInviteDelivery(record.id, { deliveredBy: 'none', error });
+    return { ...result('reissued', { deliveredBy: 'none', error, email }), inviteId: record.id };
+  }
+
   const delivery = await deliverInviteEmail({
     inviteId: record.id,
     providerId,
@@ -110,7 +121,6 @@ async function reissue(donor, invite, actor) {
       : () =>
           emailInviteLinkOrThrow(donor, record, {
             serverLabel: mediaServer.getProviderInfo().label,
-            comingFromPlex: isComingFromPlex(donor),
           }),
   });
   return { ...result('reissued', { ...delivery, email }), inviteId: record.id };
@@ -121,6 +131,9 @@ async function reissue(donor, invite, actor) {
  * admin revoked, and cannot get a new one once their access has ended.
  */
 async function resendSiloInvite(donor, { actor } = {}) {
+  if (actor !== 'admin' && actor !== 'member') {
+    throw new Error(`Unknown invite resend actor: ${actor}`);
+  }
   const invite = getLatestActiveInviteForDonor(donor.id);
   if (!invite || !silo.isSiloInviteId(invite.plexInviteId)) {
     return result('no_invite');

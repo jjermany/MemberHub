@@ -210,6 +210,7 @@ test('revoked invitation: member is refused, admin re-issues', async (t) => {
 
   const reissued = await resendSiloInvite(donor, { actor: 'admin' });
   assert.equal(reissued.outcome, 'reissued');
+  assert.ok(getInviteById(invite.id).revokedAt, 'the revoked invite is revoked locally');
   assert.equal(reissued.deliveredBy, 'member_hub');
   assert.equal(calls.create.length, 1);
   assert.equal(calls.create[0].email, 'member@example.com');
@@ -273,6 +274,48 @@ test('a re-issue Silo emailed: Member Hub sends nothing', async (t) => {
   assert.equal(result.outcome, 'reissued');
   assert.equal(result.deliveredBy, 'server');
   assert.equal(calls.emails.length, 0);
+});
+
+test('a re-issue without a claim link sends nothing and records why', async (t) => {
+  const { donor, calls } = setup(t, {
+    invitation: { status: 'expired' },
+    create: { inviteUrl: 'https://silo.example.com/', hasClaimLink: false },
+  });
+
+  const result = await resendSiloInvite(donor, { actor: 'admin' });
+
+  assert.equal(result.outcome, 'reissued');
+  assert.equal(result.deliveredBy, 'none');
+  assert.equal(result.error, 'Silo returned no invite link to email');
+  assert.equal(calls.emails.length, 0);
+  const latest = getLatestActiveInviteForDonor(donor.id);
+  assert.equal(latest.emailDeliveredBy, 'none');
+  assert.equal(latest.emailDeliveryError, 'Silo returned no invite link to email');
+  assert.equal(latest.emailSentAt, null);
+});
+
+test('a re-issue without a claim link that Silo emailed is left to Silo', async (t) => {
+  const { donor, calls } = setup(t, {
+    invitation: { status: 'expired' },
+    create: { inviteUrl: 'https://silo.example.com/', hasClaimLink: false, deliveryStatus: 'sent' },
+  });
+
+  const result = await resendSiloInvite(donor, { actor: 'admin' });
+
+  assert.equal(result.outcome, 'reissued');
+  assert.equal(result.deliveredBy, 'server');
+  assert.equal(result.error, null);
+  assert.equal(calls.emails.length, 0);
+  assert.equal(getLatestActiveInviteForDonor(donor.id).emailDeliveredBy, 'server');
+});
+
+test('a missing or unknown actor is rejected before anything happens', async (t) => {
+  const { donor, invite, calls } = setup(t, { status: 'cancelled', invitation: { status: 'expired' } });
+
+  await assert.rejects(() => resendSiloInvite(donor), /actor/);
+  await assert.rejects(() => resendSiloInvite(donor, { actor: 'subscriber' }), /actor/);
+  assert.equal(calls.create.length, 0);
+  assert.equal(getInviteById(invite.id).revokedAt, null);
 });
 
 test('a failed re-issue is unreachable and keeps the old invite', async (t) => {
