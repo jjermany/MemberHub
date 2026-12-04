@@ -1893,7 +1893,15 @@ router.post(
     ];
     if (reactivated) {
       if (inviteResult && inviteResult.status === 'created') {
-        messageParts.push('Plex invite resent.');
+        if (plexService.sendsOwnInviteEmail()) {
+          messageParts.push('Plex invite resent.');
+        } else if (siloEmailedInvite) {
+          messageParts.push(`${plexService.getProviderInfo().label} emailed the invite.`);
+        } else if (trialEmailDeliversInvite && emailResult.sent) {
+          messageParts.push(`${getBranding().brandName} emailed the invite link.`);
+        } else {
+          messageParts.push(`${plexService.getProviderInfo().label} invite created.`);
+        }
       } else if (inviteResult && inviteResult.status === 'skipped') {
         if (inviteResult.reason === 'already_shared') {
           messageParts.push('Plex access is already active.');
@@ -2679,6 +2687,8 @@ router.post(
     }
     const serverEmailedInvite =
       delivery.deliveredBy === 'server' && !plexService.sendsOwnInviteEmail();
+    const memberHubEmailedInvite =
+      delivery.deliveredBy === 'member_hub' && plexService.getProviderId() === 'silo';
 
     logEvent('plex.invite.admin_sent', {
       donorId: donor.id,
@@ -2703,7 +2713,9 @@ router.post(
         ? `${serverLabel} invite created for ${donor.email}, but the email could not be sent: ${inviteEmailError}`
         : serverEmailedInvite
           ? `${serverLabel} emailed the invite to ${donor.email}.`
-          : `${serverLabel} invite created for ${donor.email}.`,
+          : memberHubEmailedInvite
+            ? `${getBranding().brandName} emailed the invite to ${donor.email}.`
+            : `${serverLabel} invite created for ${donor.email}.`,
       plex: {
         configured: refreshedPlexContext.configured,
         error: refreshedPlexContext.error,

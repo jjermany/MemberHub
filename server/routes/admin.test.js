@@ -1441,6 +1441,7 @@ test('POST /api/admin/subscribers/:id/extend-trial reactivates expired trials', 
   assert.equal(body.donor.status, 'trial');
   assert.equal(body.invite.status, 'created');
   assert.equal(body.email.sent, true);
+  assert.equal(body.message, 'Trial extended by 2 days. Plex invite resent. Email sent.');
 
   const updated = getDonorById(donor.id);
   const updatedExpirationMs = Date.parse(updated.accessExpiresAt);
@@ -2820,7 +2821,7 @@ test('Silo admin invite: Silo has no email, Member Hub sends it', async (t) => {
   assert.equal(response.status, 200);
   assert.equal(emails.length, 1);
   assert.equal(emails[0].inviteUrl, 'https://silo.example.com/invite#t');
-  assert.equal(body.message, 'Silo invite created for new-silo@example.com.');
+  assert.equal(body.message, 'Member Hub emailed the invite to new-silo@example.com.');
   assert.equal(stored[0].email_delivered_by, 'member_hub');
   assert.ok(stored[0].email_sent_at);
 });
@@ -2866,8 +2867,9 @@ async function extendSiloTrial(t, deliveryStatus, { trialEmailFails = false } = 
 }
 
 test('Silo trial extension: Silo emailed the invite, trial email carries no link', async (t) => {
-  const { response, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'sent');
+  const { response, body, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'sent');
   assert.equal(response.status, 200);
+  assert.equal(body.message, 'Trial extended by 2 days. Silo emailed the invite. Email sent.');
   assert.equal(inviteEmails.length, 0);
   assert.equal(trialEmails.length, 1);
   assert.equal(trialEmails[0].inviteUrl, null);
@@ -2878,8 +2880,9 @@ test('Silo trial extension: Silo emailed the invite, trial email carries no link
 });
 
 test('Silo trial extension: Silo has no email, the trial email delivers the link', async (t) => {
-  const { response, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'not_configured');
+  const { response, body, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'not_configured');
   assert.equal(response.status, 200);
+  assert.equal(body.message, 'Trial extended by 2 days. Member Hub emailed the invite link. Email sent.');
   assert.equal(inviteEmails.length, 0);
   assert.equal(trialEmails.length, 1);
   assert.equal(trialEmails[0].inviteUrl, 'https://silo.example.com/invite#t');
@@ -2889,7 +2892,7 @@ test('Silo trial extension: Silo has no email, the trial email delivers the link
 
 test('Silo trial extension: trial email fails, the failure is recorded', async (t) => {
   const { body, stored } = await extendSiloTrial(t, 'not_configured', { trialEmailFails: true });
-  assert.match(body.message, /Email could not be sent/);
+  assert.equal(body.message, 'Trial extended by 2 days. Silo invite created. Email could not be sent.');
   assert.equal(stored[0].email_delivered_by, 'none');
   assert.equal(stored[0].email_delivery_error, 'SMTP down');
   assert.equal(stored[0].email_sent_at, null);
