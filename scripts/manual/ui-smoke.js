@@ -103,8 +103,17 @@ async function main() {
     await member.locator('#login-password').fill(memberPassword);
     await member.locator('#login-button').click();
     await member.locator('#dashboard-panel').waitFor({ state: 'visible' });
-    await member.locator('#member-next-library').waitFor({ state: 'visible' });
-    assert.equal(await member.locator('#member-next-title').textContent(), 'Your membership is active');
+    // The seeded paid supporter has not chosen libraries yet, so sign-in opens
+    // Setup on the library picker and Home points back to it.
+    await member.locator('#step-libraries-grid input.member-library-input').first().waitFor({ state: 'visible' });
+    assert.equal(await member.locator('#dashboard-tab-plex').getAttribute('aria-selected'), 'true');
+    await member.locator('#dashboard-tab-account').click();
+    assert.equal(await member.locator('#member-next-title').textContent(), 'Choose your libraries');
+    assert.equal(await member.locator('#member-next-library').isVisible(), false);
+    await member.locator('#dashboard-setup-link').click();
+    await member.locator('#dashboard-tabpanel-plex').waitFor({ state: 'visible' });
+    await member.waitForFunction(() => Boolean(document.activeElement && document.activeElement.closest('#step-libraries-grid')));
+    await member.locator('#dashboard-tab-account').click();
     await member.screenshot({ path: path.join(out, 'member-home.png'), fullPage: true });
     await noOverflow(member, 'member desktop');
     assert.equal(await member.locator('#profile-form').isVisible(), false);
@@ -154,6 +163,8 @@ async function main() {
       const response = await route.fetch();
       const body = await response.json();
       body.donor = { ...body.donor, ...guidanceScenario };
+      // Treat libraries as chosen so the later setup states can be reached.
+      body.libraries = { ...body.libraries, needsChoice: false };
       await route.fulfill({ response, json: body });
     });
     for (const scenario of [
@@ -161,6 +172,7 @@ async function main() {
       { donor: { hasPassword: false }, title: 'Finish securing your account', target: 'settings' },
       { donor: { plexLinked: false }, title: 'Connect your Plex account', target: 'plex' },
       { donor: { status: 'trial', accessExpiresAt: new Date(Date.now() + 86400000).toISOString() }, title: 'Your trial is ending soon', target: 'plex' },
+      { donor: { status: 'active' }, title: 'Your membership is active', target: 'library' },
       { donor: { courtesyAccess: true, status: 'cancelled' }, title: 'Your complimentary access is active', target: 'library' },
     ]) {
       guidanceScenario = scenario.donor;
