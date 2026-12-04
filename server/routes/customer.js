@@ -2450,6 +2450,11 @@ router.post(
   requireCustomer,
   asyncHandler(async (req, res) => {
     const donor = req.customer.donor;
+    // Only Silo invites can be resent by members.
+    if (plexService.getProviderId() !== 'silo') {
+      const [status, error] = INVITE_RESEND_FAILURES.no_invite;
+      return res.status(status).json({ error });
+    }
     const resendAvailableAt = inviteResendAvailableAt(donor.id);
     if (resendAvailableAt || inviteResendsInFlight.has(donor.id)) {
       return res.status(429).json({ error: INVITE_RESEND_LIMITED_MESSAGE, resendAvailableAt });

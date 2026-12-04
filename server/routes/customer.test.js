@@ -1776,6 +1776,22 @@ test('member resend of a revoked invitation is refused', async (t) => {
   });
 });
 
+test('member resend is not available when Silo is not the active server', async (t) => {
+  resetDatabase();
+  t.after(resetDatabase);
+  await withTestServer(async (client) => {
+    const { donor, calls } = await siloMemberWithPendingInvite(t, client, {
+      invitation: { status: 'pending' },
+    });
+    settingsStore.updateGroup('mediaServer', { provider: 'plex' });
+    const response = await client.post('/customer/invite/resend');
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error, "There's no pending invitation to resend.");
+    assert.equal(calls.resend, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM invite_resends WHERE donor_id = ?').get(donor.id).n, 0);
+  });
+});
+
 test('the Setup tab has a hidden pending Silo invite panel with a resend button', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'dashboard.html'), 'utf8');
   assert.match(
