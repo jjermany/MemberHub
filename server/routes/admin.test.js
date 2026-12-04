@@ -2895,7 +2895,7 @@ test('Silo trial extension: trial email fails, the failure is recorded', async (
   assert.equal(stored[0].email_sent_at, null);
 });
 
-async function adminResend(t, { provider = 'silo', invitation, resend, inviteId = 'silo-invite:42' } = {}) {
+async function adminResend(t, { provider = 'silo', invitation, resend, create, inviteId = 'silo-invite:42' } = {}) {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
@@ -2923,6 +2923,15 @@ async function adminResend(t, { provider = 'silo', invitation, resend, inviteId 
     expiresAt: '2026-12-17T00:00:00.000Z',
     ...resend,
   }));
+  stubModule(t, siloLibraryService, 'createInvite', async () => ({
+    inviteId: 'silo-invite:43',
+    inviteUrl: 'https://silo.example.com/invite#reissued',
+    hasClaimLink: true,
+    status: 'pending',
+    deliveryStatus: 'sent',
+    expiresAt: '2026-12-17T00:00:00.000Z',
+    ...create,
+  }));
   const emails = [];
   stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
     emails.push(payload);
@@ -2942,6 +2951,36 @@ test('admin resend of a pending Silo invite reports who sent it', async (t) => {
   assert.equal(body.success, true);
   assert.equal(body.outcome, 'resent');
   assert.equal(body.message, 'Silo emailed a new invite link to moved@example.com.');
+  assert.equal(emails.length, 0);
+});
+
+test('admin re-issue of an expired Silo invite says the old one was no longer valid', async (t) => {
+  const { response, body } = await adminResend(t, { invitation: { status: 'expired' } });
+  assert.equal(response.status, 200);
+  assert.equal(body.outcome, 'reissued');
+  assert.equal(
+    body.message,
+    'The old invite was no longer valid, so a new one was created. Silo emailed a new invite link to moved@example.com.'
+  );
+});
+
+test('admin re-issue where Silo re-enables an existing account reports success', async (t) => {
+  const { response, body, emails } = await adminResend(t, {
+    invitation: { status: 'revoked' },
+    create: {
+      inviteId: null,
+      inviteUrl: 'https://silo.example.com/',
+      hasClaimLink: undefined,
+      deliveryStatus: undefined,
+      status: 'accepted',
+      existingAccount: true,
+      reactivated: true,
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.outcome, 'reissued');
+  assert.equal(body.message, "Silo re-enabled this member's existing account; no invite was needed.");
   assert.equal(emails.length, 0);
 });
 

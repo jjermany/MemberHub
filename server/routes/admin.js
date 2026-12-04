@@ -3202,6 +3202,13 @@ function describeAdminResend(result) {
       message: `Couldn't reach ${label}. Nothing was sent; try again shortly.`,
     };
   }
+  if (outcome === 'reissued' && deliveredBy === 'none' && !error) {
+    // Silo re-enabled the member's existing account instead of inviting them.
+    return {
+      status: 200,
+      message: `${label} re-enabled this member's existing account; no invite was needed.`,
+    };
+  }
   if (outcome === 'resent' || outcome === 'reissued') {
     if (error || deliveredBy === 'none') {
       return {
@@ -3212,7 +3219,7 @@ function describeAdminResend(result) {
     const sender = deliveredBy === 'server' ? label : getBranding().brandName;
     const prefix =
       outcome === 'reissued'
-        ? 'The old invite had expired, so a new one was created. '
+        ? 'The old invite was no longer valid, so a new one was created. '
         : '';
     return {
       status: 200,
