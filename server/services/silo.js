@@ -514,6 +514,60 @@ async function cancelInvite(inviteId, overrideSettings) {
   return { success: true };
 }
 
+/**
+ * Reads one invitation. Returns null when the invitation no longer exists (or
+ * the id is not a Silo invite id); throws on any other failure, including an
+ * unconfigured integration, so callers can tell "gone" from "unknown".
+ */
+async function getInvitation(inviteId, overrideSettings) {
+  if (!inviteId || !isSiloInviteId(String(inviteId))) {
+    return null;
+  }
+  const silo = getSiloConfig(overrideSettings);
+  const rawId = String(inviteId).slice(INVITE_ID_PREFIX.length);
+  const response = await siloRequest(
+    silo,
+    'GET',
+    `/admin/invitations/${encodeURIComponent(rawId)}`
+  );
+  if (response.status === 404 || response.status === 410) {
+    return null;
+  }
+  if (!response.ok) {
+    await failWith(response, 'invitation lookup');
+  }
+  const data = await readJson(response);
+  return {
+    status: data.status || 'pending',
+    expiresAt: data.expires_at || null,
+    email: data.email || '',
+  };
+}
+
+/**
+ * Asks Silo to resend an invitation. `delivery` is omitted so Silo emails the
+ * member when it has email configured. Never retried: a resend is not
+ * idempotent.
+ */
+async function resendInvite(inviteId, overrideSettings) {
+  if (!inviteId || !isSiloInviteId(String(inviteId))) {
+    throw new Error('A Silo invite id is required to resend a Silo invite');
+  }
+  const silo = getSiloConfig(overrideSettings);
+  const baseUrl = ensureConfiguration(silo);
+  const rawId = String(inviteId).slice(INVITE_ID_PREFIX.length);
+  const response = await siloRequest(
+    silo,
+    'POST',
+    `/admin/invitations/${encodeURIComponent(rawId)}/resend`,
+    { body: {} }
+  );
+  if (!response.ok) {
+    await failWith(response, 'invitation resend');
+  }
+  return mapInvitationResponse(await readJson(response), baseUrl);
+}
+
 async function listUsers(overrideSettings) {
   const silo = getSiloConfig(overrideSettings);
   if (!isConfigured(silo)) {
@@ -777,6 +831,8 @@ module.exports = {
   isSiloInviteId,
   createInvite,
   cancelInvite,
+  getInvitation,
+  resendInvite,
   listUsers,
   getCurrentPlexShares,
   checkDonorHasPlexShare,
