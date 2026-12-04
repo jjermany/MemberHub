@@ -7722,7 +7722,13 @@
                 'success'
               );
             } else if (action === 'resend') {
-              await api(`/api/admin/subscribers/${donorId}/email`, { method: 'POST' });
+              const response = await api(`/api/admin/subscribers/${donorId}/email`, {
+                method: 'POST',
+              });
+              showDashboardToast(
+                (response && response.message) || 'Invite email resent.',
+                'success'
+              );
             } else if (action === 'setup-email') {
               const response = await api(
                 `/api/admin/subscribers/${donorId}/setup-email`,
@@ -8129,10 +8135,10 @@
                 (response && response.message) || 'Trial extended successfully.';
               showDashboardToast(successMessage, 'success');
             } else if (action === 'resend') {
-              const response = await api(`/api/admin/subscribers/${donorId}/resend`, {
+              const response = await api(`/api/admin/subscribers/${donorId}/email`, {
                 method: 'POST',
               });
-              const successMessage = (response && response.message) || 'Email resent successfully.';
+              const successMessage = (response && response.message) || 'Invite email resent.';
               showDashboardToast(successMessage, 'success');
             } else if (action === 'setup-email') {
               const response = await api(

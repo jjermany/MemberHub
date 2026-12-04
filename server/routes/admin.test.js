@@ -2894,3 +2894,80 @@ test('Silo trial extension: trial email fails, the failure is recorded', async (
   assert.equal(stored[0].email_delivery_error, 'SMTP down');
   assert.equal(stored[0].email_sent_at, null);
 });
+
+async function adminResend(t, { provider = 'silo', invitation, resend, inviteId = 'silo-invite:42' } = {}) {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  settingsStore.updateGroup('mediaServer', { provider });
+  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
+  const donor = createDonor({ email: 'moved@example.com', name: 'Moved Member', status: 'active' });
+  createInvite({
+    donorId: donor.id,
+    inviteId,
+    inviteUrl: 'https://old.example.com/invite#old',
+    recipientEmail: donor.email,
+    createdBy: 'admin',
+  });
+  stubModule(t, siloLibraryService, 'isConfigured', () => true);
+  stubModule(t, siloLibraryService, 'getInvitation', async () => {
+    if (invitation instanceof Error) throw invitation;
+    return invitation;
+  });
+  stubModule(t, siloLibraryService, 'resendInvite', async (id) => ({
+    inviteId: id,
+    inviteUrl: 'https://silo.example.com/invite#new',
+    hasClaimLink: true,
+    status: 'pending',
+    deliveryStatus: 'not_configured',
+    expiresAt: '2026-12-17T00:00:00.000Z',
+    ...resend,
+  }));
+  const emails = [];
+  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
+    emails.push(payload);
+  });
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/email`, {
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  return { response, body: await response.json(), emails };
+}
+
+test('admin resend of a pending Silo invite reports who sent it', async (t) => {
+  const { response, body, emails } = await adminResend(t, {
+    invitation: { status: 'pending' },
+    resend: { deliveryStatus: 'sent' },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.outcome, 'resent');
+  assert.equal(body.message, 'Silo emailed a new invite link to moved@example.com.');
+  assert.equal(emails.length, 0);
+});
+
+test('admin resend when the member already has access', async (t) => {
+  const { response, body, emails } = await adminResend(t, { invitation: { status: 'accepted' } });
+  assert.equal(response.status, 409);
+  assert.equal(body.success, false);
+  assert.equal(body.message, 'This member already has Silo access.');
+  assert.equal(emails.length, 0);
+});
+
+test('admin resend when Silo is unreachable', async (t) => {
+  const { response, body, emails } = await adminResend(t, { invitation: new Error('503') });
+  assert.equal(response.status, 502);
+  assert.equal(body.message, "Couldn't reach Silo. Nothing was sent; try again shortly.");
+  assert.equal(emails.length, 0);
+});
+
+test('admin resend of a Plex invite keeps today\'s behaviour', async (t) => {
+  const { response, body, emails } = await adminResend(t, {
+    provider: 'plex',
+    inviteId: 'plex-invite-1',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.message, 'Invite email resent.');
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].inviteUrl, 'https://old.example.com/invite#old');
+});

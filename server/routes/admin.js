@@ -52,6 +52,7 @@ const adminNotifications = require('../services/admin-notifications');
 const mediaMigration = require('../services/media-migration');
 const { emailInviteLinkOrThrow, isComingFromPlex } = require('../utils/invite-email');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
+const { resendSiloInvite } = require('../services/invite-resend');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
 const {
@@ -3189,6 +3190,38 @@ router.delete(
   })
 );
 
+function describeAdminResend(result) {
+  const label = plexService.getProviderInfo().label;
+  const { outcome, deliveredBy, error, email } = result;
+  if (outcome === 'already_has_access') {
+    return { status: 409, message: `This member already has ${label} access.` };
+  }
+  if (outcome === 'unreachable') {
+    return {
+      status: 502,
+      message: `Couldn't reach ${label}. Nothing was sent; try again shortly.`,
+    };
+  }
+  if (outcome === 'resent' || outcome === 'reissued') {
+    if (error || deliveredBy === 'none') {
+      return {
+        status: 502,
+        message: `A new invite link was created, but the email could not be sent: ${error || 'unknown error'}`,
+      };
+    }
+    const sender = deliveredBy === 'server' ? label : getBranding().brandName;
+    const prefix =
+      outcome === 'reissued'
+        ? 'The old invite had expired, so a new one was created. '
+        : '';
+    return {
+      status: 200,
+      message: `${prefix}${sender} emailed a new invite link to ${email}.`,
+    };
+  }
+  return { status: 400, message: 'No active invite to resend.' };
+}
+
 router.post(
   '/subscribers/:id/email',
   requireAdmin,
@@ -3200,6 +3233,28 @@ router.post(
     }
 
     const invite = getLatestActiveInviteForDonor(donor.id);
+
+    if (plexService.getProviderId() === 'silo') {
+      if (!invite) {
+        return res.status(400).json({ error: 'No active invite to email' });
+      }
+      if (siloProvider.isSiloInviteId(invite.plexInviteId)) {
+        const result = await resendSiloInvite(donor, { actor: 'admin' });
+        const { status, message } = describeAdminResend(result);
+        const ok = status === 200;
+        const payload = {
+          success: ok,
+          outcome: result.outcome,
+          message,
+          csrfToken: res.locals.csrfToken,
+        };
+        if (!ok) {
+          payload.error = message;
+        }
+        return res.status(status).json(payload);
+      }
+    }
+
     if (!invite || !invite.inviteUrl) {
       return res.status(400).json({ error: 'No active invite to email' });
     }
@@ -3215,7 +3270,12 @@ router.post(
     markInviteEmailSent(invite.id);
     logEvent('invite.resent', { donorId: donor.id, inviteId: invite.id });
 
-    res.json({ success: true, csrfToken: res.locals.csrfToken });
+    res.json({
+      success: true,
+      outcome: 'resent',
+      message: 'Invite email resent.',
+      csrfToken: res.locals.csrfToken,
+    });
   })
 );
 
