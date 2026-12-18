@@ -2715,6 +2715,42 @@ test('an admin choosing libraries for a waiting member sends their invite', asyn
   assert.deepEqual(calls[0].librarySectionIds, ['2']);
 });
 
+test('manual revoke tells the admin when the friend could not be removed', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, plexService, 'revokeUser', async () => ({
+    success: true,
+    shareId: '1',
+    unfriended: false,
+    unfriendError: 'Plex returned 500',
+  }));
+  const donor = createDonor({
+    email: 'unfriend@example.com',
+    name: 'Unfriend',
+    status: 'active',
+    plexAccountId: 'acct-unfriend',
+    plexEmail: 'unfriend@example.com',
+  });
+
+  const response = await agent.request(`/api/admin/subscribers/${donor.id}/revoke-plex`, {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(body.unfriended, false);
+  assert.equal(body.unfriendError, 'Plex returned 500');
+  assert.equal(
+    body.message,
+    'Plex access removed, but they are still in your Plex Friends list: Plex returned 500. Remove them in Plex under Users & Sharing.'
+  );
+});
+
 const mediaMigrationService = require('../services/media-migration');
 
 test('moving members passes the chosen subscriber ids to the move', async (t) => {

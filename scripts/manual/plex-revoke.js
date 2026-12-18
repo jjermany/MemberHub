@@ -71,12 +71,26 @@ console.log('');
       console.log('- They can no longer access your content');
       console.log('- They may receive an email from Plex about the removal');
 
+      if (result.unfriended) {
+        console.log('\n✅ Friend removed: they are no longer in your Plex Friends list.');
+      } else {
+        console.log('\n⚠️  Friend NOT removed: they may still be in your Plex Friends list.');
+        if (result.unfriendError) {
+          console.log(`Unfriend error: ${result.unfriendError}`);
+        }
+      }
+
       console.log('\nTo verify:');
       console.log('1. Go to Plex.tv → Settings → Users & Sharing');
-      console.log('2. Confirm the user is no longer in your Friends list');
-      console.log('3. Or run: node scripts/manual/plex-revoke.js (should show "User not found")');
+      if (!result.unfriended) {
+        console.log('2. Confirm the user is no longer in your Friends list (remove them there if they are)');
+      }
+      console.log(`${result.unfriended ? '2' : '3'}. Or run: node scripts/manual/plex-revoke.js (should show "User not found")`);
     } else {
       console.log(`\n⚠️  Revocation returned: ${result.reason}`);
+      if (result.unfriendError) {
+        console.log(`Unfriend error: ${result.unfriendError}`);
+      }
       if (result.reason === 'User not found on Plex server') {
         console.log('\nThis could mean:');
         console.log('- The user was already removed');

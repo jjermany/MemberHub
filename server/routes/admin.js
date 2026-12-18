@@ -753,11 +753,37 @@ async function revokePlexAccessForDonor(donor, context) {
         );
     }
 
+    if (result && result.unfriendError) {
+      logger.warn('Failed to remove Plex friend', result.unfriendError);
+      logEvent('plex.access.unfriend_failed', {
+        donorId: donor.id,
+        error: result.unfriendError,
+        context: 'admin-dashboard',
+      });
+    }
+
     return { ...result, success };
   } catch (err) {
     logger.warn('Failed to revoke Plex access', err.message);
     return { success: false, reason: err.message };
   }
+}
+
+// Shown when the share was removed but the member is still a Plex friend.
+function unfriendFailedMessage(unfriendError) {
+  return `Plex access removed, but they are still in your Plex Friends list: ${unfriendError}. Remove them in Plex under Users & Sharing.`;
+}
+
+// The unfriend outcome fields of a revoke result, for the admin response.
+function unfriendOutcome(plexResult) {
+  const outcome = {};
+  if (plexResult && typeof plexResult.unfriended === 'boolean') {
+    outcome.unfriended = plexResult.unfriended;
+  }
+  if (plexResult && plexResult.unfriendError) {
+    outcome.unfriendError = plexResult.unfriendError;
+  }
+  return outcome;
 }
 
 router.use(express.json());
@@ -3345,23 +3371,31 @@ router.post(
         message = plexResult.reason || 'Unable to revoke access for this subscriber.';
       }
 
-      return res.status(400).json({ error: message });
+      return res.status(400).json({ error: message, ...unfriendOutcome(plexResult) });
     }
 
     const { donors, plexContext } = await buildDonorListWithPlex();
     const updatedDonor = donors.find((item) => item.id === donor.id) || null;
 
-    const messageParts = [];
-    if (invite) {
-      messageParts.push('Invite revoked');
-    }
-    if (plexResult && plexResult.success) {
-      messageParts.push('Plex access revoked');
+    const plexRevoked = Boolean(plexResult && plexResult.success);
+    let message;
+    if (plexRevoked && plexResult.unfriendError) {
+      message = `${invite ? 'Invite revoked. ' : ''}${unfriendFailedMessage(plexResult.unfriendError)}`;
+    } else {
+      const messageParts = [];
+      if (invite) {
+        messageParts.push('Invite revoked');
+      }
+      if (plexRevoked) {
+        messageParts.push('Plex access revoked');
+      }
+      message = messageParts.length > 0 ? `${messageParts.join(' and ')}.` : undefined;
     }
 
     res.json({
-      success: Boolean(invite || (plexResult && plexResult.success)),
-      message: messageParts.length > 0 ? `${messageParts.join(' and ')}.` : undefined,
+      success: Boolean(invite || plexRevoked),
+      message,
+      ...unfriendOutcome(plexResult),
       donor: updatedDonor,
       plex: {
         configured: plexContext.configured,
@@ -3398,7 +3432,7 @@ router.post(
       }
 
       const status = plexResult && plexResult.skipped ? 400 : 502;
-      return res.status(status).json({ error: message });
+      return res.status(status).json({ error: message, ...unfriendOutcome(plexResult) });
     }
 
     const { donors, plexContext } = await buildDonorListWithPlex();
@@ -3406,7 +3440,10 @@ router.post(
 
     res.json({
       success: true,
-      message: 'Plex access revoked.',
+      message: plexResult.unfriendError
+        ? unfriendFailedMessage(plexResult.unfriendError)
+        : 'Plex access revoked.',
+      ...unfriendOutcome(plexResult),
       donor: updatedDonor,
       plex: {
         configured: plexContext.configured,

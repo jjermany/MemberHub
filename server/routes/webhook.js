@@ -496,6 +496,7 @@ async function revokeDonorAccess(donor, options = {}) {
           donorId: donor.id,
           email: donor.email,
           plexAccountId: donor.plexAccountId,
+          unfriended: Boolean(result.unfriended),
         });
         adminNotifications
           .notifyPlexRevoked({
@@ -506,6 +507,16 @@ async function revokeDonorAccess(donor, options = {}) {
           .catch((err) =>
             logger.warn('Failed to send admin Plex revocation notification', err.message)
           );
+      }
+      // Losing the share is what matters; a friend left behind is only
+      // reported, so the revocation still counts as complete.
+      if (result.unfriendError) {
+        logger.warn('Failed to remove Plex friend automatically', result.unfriendError);
+        logEvent('plex.access.unfriend_failed', {
+          donorId: donor.id,
+          error: result.unfriendError,
+          context: options.context,
+        });
       }
     } catch (err) {
       completed = false;

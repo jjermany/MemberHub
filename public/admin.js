@@ -7769,7 +7769,13 @@
                 requiresReload = true;
               }
               const successMessage = (response && response.message) || `${serverName()} access revoked successfully.`;
-              showDashboardToast(successMessage, 'success');
+              // The member is still a Plex friend: keep the notice up long
+              // enough to act on.
+              if (response && response.unfriendError) {
+                showDashboardToast(successMessage, 'error', 10000);
+              } else {
+                showDashboardToast(successMessage, 'success');
+              }
             } else if (action === 'remove') {
               if (!(await showConfirmModal('Remove subscriber', `This permanently deletes the subscriber and related local invites, payments, and setup links. Their ${serverName()} access will remain active. Use “Revoke ${serverName()} access” separately if you also want to remove them from ${serverName()}.`))) {
                 return;
@@ -8171,7 +8177,11 @@
                 requiresReload = true;
               }
               const successMessage = (response && response.message) || 'Invite revoked successfully.';
-              showDashboardToast(successMessage, 'success');
+              if (response && response.unfriendError) {
+                showDashboardToast(successMessage, 'error', 10000);
+              } else {
+                showDashboardToast(successMessage, 'success');
+              }
             } else if (action === 'revoke-plex') {
               if (!(await showConfirmModal(`Revoke ${serverName()} access`, `This will remove the subscriber's access to your ${serverName()} server. They will need a new invite to regain access.`))) {
                 button.disabled = false;
@@ -8195,7 +8205,13 @@
                 requiresReload = true;
               }
               const successMessage = (response && response.message) || `${serverName()} access revoked successfully.`;
-              showDashboardToast(successMessage, 'success');
+              // The member is still a Plex friend: keep the notice up long
+              // enough to act on.
+              if (response && response.unfriendError) {
+                showDashboardToast(successMessage, 'error', 10000);
+              } else {
+                showDashboardToast(successMessage, 'success');
+              }
             } else if (action === 'remove') {
               if (!(await showConfirmModal('Remove subscriber', `Remove this subscriber and related local records? Their ${serverName()} access will remain active. Use “Revoke ${serverName()} access” separately if needed. This action cannot be undone.`))) {
                 button.disabled = false;

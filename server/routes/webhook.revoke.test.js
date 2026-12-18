@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 
 const webhookRouter = require('./webhook');
-const { db, createDonor, getDonorById, updateDonorStatus } = require('../db');
+const { db, createDonor, getDonorById, getRecentEvents, updateDonorStatus } = require('../db');
 const paypalService = require('../services/paypal');
 const plexService = require('../services/plex');
 const emailService = require('../services/email');
@@ -124,6 +124,86 @@ test('revokeDonorAccess completes when the server revoke succeeds', { concurrenc
   // The streaming identity is tried first; the billing email is a fallback.
   assert.equal(calls[0].email, 'stream@example.com');
   assert.deepEqual(calls[0].emails, ['stream@example.com', 'billing@example.com']);
+});
+
+test('revokeDonorAccess still completes when only the unfriend fails', { concurrency: false }, async (t) => {
+  resetDatabase();
+  stub(t, plexService, 'isConfigured', () => true);
+  stub(t, plexService, 'revokeUser', async () => ({
+    success: true,
+    shareId: '1',
+    unfriended: false,
+    unfriendError: 'Plex returned 500',
+  }));
+  const donor = createDonor({
+    email: 'friend@example.com',
+    subscriptionId: 'I-FRIEND',
+    status: 'cancelled',
+  });
+
+  const outcome = await webhookRouter.revokeDonorAccess(getDonorById(donor.id), { context: 'test' });
+  assert.deepEqual(outcome, { completed: true });
+
+  const events = getRecentEvents(20);
+  const failed = events.find((entry) => entry.eventType === 'plex.access.unfriend_failed');
+  assert.ok(failed, 'an unfriend_failed event is logged');
+  const payload = JSON.parse(failed.payload);
+  assert.equal(payload.donorId, donor.id);
+  assert.equal(payload.error, 'Plex returned 500');
+  assert.equal(payload.context, 'test');
+
+  const revoked = events.find((entry) => entry.eventType === 'plex.access.revoked');
+  assert.ok(revoked);
+  assert.equal(JSON.parse(revoked.payload).unfriended, false);
+});
+
+test('revokeDonorAccess logs the unfriend error when no share was found', { concurrency: false }, async (t) => {
+  resetDatabase();
+  stub(t, plexService, 'isConfigured', () => true);
+  stub(t, plexService, 'revokeUser', async () => ({
+    success: false,
+    reason: 'User not found on Plex server',
+    unfriendError: 'Plex returned 503',
+  }));
+  const donor = createDonor({
+    email: 'nofriend@example.com',
+    subscriptionId: 'I-NOFRIEND',
+    status: 'cancelled',
+  });
+
+  const outcome = await webhookRouter.revokeDonorAccess(getDonorById(donor.id), { context: 'test' });
+  assert.deepEqual(outcome, { completed: true });
+  const failed = getRecentEvents(20).find((entry) => entry.eventType === 'plex.access.unfriend_failed');
+  assert.ok(failed);
+  assert.equal(JSON.parse(failed.payload).error, 'Plex returned 503');
+});
+
+test('revokeDonorAccess does not call Plex for courtesy or pre-existing access', { concurrency: false }, async (t) => {
+  resetDatabase();
+  let calls = 0;
+  stub(t, plexService, 'isConfigured', () => true);
+  stub(t, plexService, 'revokeUser', async () => {
+    calls += 1;
+    return { success: true, shareId: '1', unfriended: true };
+  });
+  const courtesy = createDonor({
+    email: 'courtesy@example.com',
+    subscriptionId: 'I-COURTESY',
+    status: 'cancelled',
+    courtesyAccess: true,
+  });
+  const preexisting = createDonor({
+    email: 'preexisting@example.com',
+    subscriptionId: 'I-PREEXISTING',
+    status: 'cancelled',
+    hadPreexistingAccess: true,
+  });
+
+  for (const donor of [courtesy, preexisting]) {
+    const outcome = await webhookRouter.revokeDonorAccess(getDonorById(donor.id), { context: 'test' });
+    assert.equal(outcome.preserved, true);
+  }
+  assert.equal(calls, 0);
 });
 
 test('UPDATED event reporting a cancelled subscription schedules expiry', { concurrency: false }, async (t) => {
