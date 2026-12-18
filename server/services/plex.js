@@ -456,7 +456,8 @@ function parseSharedServerMembersFromXml(payload) {
   const accumulator = createSharedMemberAccumulator();
 
   const attr = (source, key) => {
-    const pattern = new RegExp(`${key}="([^"]*)"`, 'i');
+    // Whole attribute names only, so `id` does not match `userID` or `uuid`.
+    const pattern = new RegExp(`(?:^|\\s)${key}="([^"]*)"`, 'i');
     const match = pattern.exec(source);
     return match ? match[1] : null;
   };
@@ -2929,10 +2930,16 @@ async function revokeUser({ plexAccountId, email, emails }) {
   const pickFriend = (share) => (friends) =>
     share
       ? findFriendForShare(friends, share, [share.id, plex.serverIdentifier])
-      : findByAccountIdThenEmail(friends, identity, {
+      : // A friend's email outranks another friend's username.
+        findByAccountIdThenEmail(friends, identity, {
           idsOf: friendIds,
-          emailsOf: (friend) => [friend.email, friend.username],
-        });
+          emailsOf: (friend) => [friend.email],
+        }) ||
+        findByAccountIdThenEmail(
+          friends,
+          { email },
+          { idsOf: friendIds, emailsOf: (friend) => [friend.username] }
+        );
 
   // With no share removed, the member may still be a friend: unfriend them
   // and count that as the revocation, or keep the original failure.
