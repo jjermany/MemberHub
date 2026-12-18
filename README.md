@@ -144,7 +144,10 @@ PayPal settings now include fields for the subscription plan ID, recurring price
 
 When access ends (expiry, cancellation, or an admin removing it), Member Hub unshares your Plex server from the member. Removing a member's access also removes them from your Plex Friends list. This applies to the whole Plex account, so they lose access to any other server you share with them from it.
 
-If the unshare works but the unfriend fails, access is still treated as removed and the admin is told to remove the friend by hand in Plex under **Users & Sharing**.
+If the unshare works but the unfriend fails, access is still treated as removed. Who hears about it depends on how the access ended:
+
+- **Manual removals** (an admin revoking an invite or Plex access): the admin sees a message saying the member is still in the Plex Friends list, with the error, and can remove them by hand in Plex under **Users & Sharing**.
+- **Automatic removals** (expiry, cancellation): a "Plex unfriend failed" entry is recorded in the **Activity Log**. Check it and remove the friend by hand in Plex.
 
 ### Libraries: what members get
 

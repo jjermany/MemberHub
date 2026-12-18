@@ -65,11 +65,16 @@ console.log('');
 
     if (result.success) {
       console.log('\n✅ SUCCESS! Plex access has been revoked.');
-      console.log(`\nShare ID removed: ${result.shareId}`);
       console.log('\nWhat happened:');
-      console.log('- User was removed from your Plex server (shared_servers relationship deleted)');
-      console.log('- They can no longer access your content');
-      console.log('- They may receive an email from Plex about the removal');
+      if (result.shareId) {
+        console.log(`- Share ID removed: ${result.shareId}`);
+        console.log('- User was removed from your Plex server (shared_servers relationship deleted)');
+        console.log('- They can no longer access your content');
+        console.log('- They may receive an email from Plex about the removal');
+      } else {
+        console.log('- The server share was already gone; nothing was unshared');
+        console.log('- Only the Plex friend was removed');
+      }
 
       if (result.unfriended) {
         console.log('\n✅ Friend removed: they are no longer in your Plex Friends list.');

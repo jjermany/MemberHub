@@ -2363,7 +2363,7 @@
           parts.push(
             createDonorLibraryNote(
               'library',
-              'No libraries yet. Connect and test the media server in Integrations to load them.'
+              'No libraries yet. Connect and test Plex in Integrations to load them.'
             )
           );
           container.replaceChildren(...parts);
@@ -5486,6 +5486,7 @@
           'plex.invite.admin_sent': `Plex invite sent by admin`,
           'plex.invite.revoked': `Plex invite revoked`,
           'plex.access.revoked': `Plex access revoked`,
+          'plex.access.unfriend_failed': 'Plex unfriend failed',
           'announcement.email.sent': 'Announcement email sent',
           'automation.ups.event.accepted': 'UPS event received',
           'automation.ups.test.email.sent': 'UPS test email sent',
@@ -7795,6 +7796,8 @@
                 requiresReload = true;
               }
               const successMessage = (response && response.message) || 'Invite revoked successfully.';
+              // Plex Friends removal failed or could not be checked: keep the
+              // notice up long enough to act on.
               if (response && response.unfriendError) {
                 showDashboardToast(successMessage, 'error', 10000);
               } else {

@@ -719,6 +719,7 @@ async function revokePlexAccessForDonor(donor, context) {
         plexAccountId: plexAccountId || donor.plexAccountId,
         inviteId: inviteForPlex ? inviteForPlex.id : null,
         reason: 'admin_manual_revoke',
+        unfriended: Boolean(result.unfriended),
       });
 
       adminNotifications
@@ -754,6 +755,16 @@ async function revokePlexAccessForDonor(donor, context) {
 // Shown when the share was removed but the member is still a Plex friend.
 function unfriendFailedMessage(unfriendError) {
   return `Plex access removed, but they are still in your Plex Friends list: ${unfriendError}. Remove them in Plex under Users & Sharing.`;
+}
+
+// Adds the failed friends-list check to a message when Plex found no share
+// to remove (so the admin is not told only that nothing was found).
+function withFriendsListCheckFailure(text, plexResult) {
+  if (!plexResult || !plexResult.unfriendError) {
+    return text;
+  }
+  const base = String(text || '').replace(/\.\s*$/, '');
+  return `${base}. Could not check your Plex Friends list: ${plexResult.unfriendError}.`;
 }
 
 // The unfriend outcome fields of a revoke result, for the admin response.
@@ -3147,7 +3158,10 @@ router.post(
         message = plexResult.reason || 'Unable to revoke access for this subscriber.';
       }
 
-      return res.status(400).json({ error: message, ...unfriendOutcome(plexResult) });
+      return res.status(400).json({
+        error: withFriendsListCheckFailure(message, plexResult),
+        ...unfriendOutcome(plexResult),
+      });
     }
 
     const { donors, plexContext } = await buildDonorListWithPlex();
@@ -3157,6 +3171,8 @@ router.post(
     let message;
     if (plexRevoked && plexResult.unfriendError) {
       message = `${invite ? 'Invite revoked. ' : ''}${unfriendFailedMessage(plexResult.unfriendError)}`;
+    } else if (!plexRevoked && plexResult && plexResult.unfriendError) {
+      message = withFriendsListCheckFailure('Invite revoked', plexResult);
     } else {
       const messageParts = [];
       if (invite) {
@@ -3208,7 +3224,10 @@ router.post(
       }
 
       const status = plexResult && plexResult.skipped ? 400 : 502;
-      return res.status(status).json({ error: message, ...unfriendOutcome(plexResult) });
+      return res.status(status).json({
+        error: withFriendsListCheckFailure(message, plexResult),
+        ...unfriendOutcome(plexResult),
+      });
     }
 
     const { donors, plexContext } = await buildDonorListWithPlex();

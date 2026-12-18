@@ -2815,6 +2815,106 @@ test('manual revoke tells the admin when the friend could not be removed', async
     body.message,
     'Plex access removed, but they are still in your Plex Friends list: Plex returned 500. Remove them in Plex under Users & Sharing.'
   );
+  const event = getRecentEvents(10).find((item) => item.eventType === 'plex.access.revoked');
+  assert.ok(event, 'revoked event logged');
+  assert.equal(JSON.parse(event.payload).unfriended, false);
+});
+
+// Sets up a member for the manual revoke routes with the given Plex result.
+async function setUpManualRevoke(t, plexResult, { withInvite = false } = {}) {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, plexService, 'cancelInvite', async () => ({ success: true }));
+  stubModule(t, plexService, 'revokeUser', async () => ({ ...plexResult }));
+  const donor = createDonor({
+    email: 'unfriend@example.com',
+    name: 'Unfriend',
+    status: 'active',
+    plexAccountId: 'acct-unfriend',
+    plexEmail: 'unfriend@example.com',
+  });
+  if (withInvite) {
+    createInvite({
+      donorId: donor.id,
+      inviteId: 'invite-unfriend',
+      inviteUrl: 'https://plex.example.com/invite#unfriend',
+      recipientEmail: donor.email,
+    });
+  }
+  const post = (path) =>
+    agent.request(`/api/admin/subscribers/${donor.id}/${path}`, {
+      method: 'POST',
+      headers: { 'x-csrf-token': csrfToken },
+    });
+  return { post };
+}
+
+const NOT_FOUND_UNFRIEND_FAILED = {
+  success: false,
+  reason: 'User not found on Plex server',
+  unfriendError: 'Failed to read the Plex friends list: 500',
+};
+
+test('revoke-plex shows a failed friends-list check when no share was found', async (t) => {
+  const { post } = await setUpManualRevoke(t, NOT_FOUND_UNFRIEND_FAILED);
+
+  const response = await post('revoke-plex');
+  assert.equal(response.status, 502);
+  const body = await response.json();
+  assert.equal(
+    body.error,
+    'User not found on Plex server. Could not check your Plex Friends list: Failed to read the Plex friends list: 500.'
+  );
+  assert.equal(body.unfriendError, 'Failed to read the Plex friends list: 500');
+});
+
+test('revoke with no invite shows a failed friends-list check when no share was found', async (t) => {
+  const { post } = await setUpManualRevoke(t, NOT_FOUND_UNFRIEND_FAILED);
+
+  const response = await post('revoke');
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(
+    body.error,
+    'User not found on Plex server. Could not check your Plex Friends list: Failed to read the Plex friends list: 500.'
+  );
+});
+
+test('revoke of an invite shows a failed friends-list check when no share was found', async (t) => {
+  const { post } = await setUpManualRevoke(t, NOT_FOUND_UNFRIEND_FAILED, { withInvite: true });
+
+  const response = await post('revoke');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(
+    body.message,
+    'Invite revoked. Could not check your Plex Friends list: Failed to read the Plex friends list: 500.'
+  );
+  assert.equal(body.unfriendError, 'Failed to read the Plex friends list: 500');
+});
+
+test('revoke of an invite tells the admin when the friend could not be removed', async (t) => {
+  const { post } = await setUpManualRevoke(
+    t,
+    { success: true, shareId: '1', unfriended: false, unfriendError: 'Plex returned 500' },
+    { withInvite: true }
+  );
+
+  const response = await post('revoke');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(body.unfriended, false);
+  assert.equal(body.unfriendError, 'Plex returned 500');
+  assert.equal(
+    body.message,
+    'Invite revoked. Plex access removed, but they are still in your Plex Friends list: Plex returned 500. Remove them in Plex under Users & Sharing.'
+  );
 });
 
 test('admin resend of a Plex invite emails the stored link', async (t) => {
