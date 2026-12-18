@@ -79,8 +79,6 @@
     grid.replaceChildren();
     grid.classList.add('member-library-grid');
     grid.classList.toggle('is-readonly', readOnly);
-    // Keep server-provided titles out of the Plex -> Silo relabelling.
-    grid.setAttribute('data-keep-plex', '');
     if (readOnly) grid.setAttribute('role', 'list');
     else grid.setAttribute('role', 'group');
 
@@ -130,11 +128,9 @@
     });
   }
 
-  /** Lede copy for the setup step, by whether picks can change later. */
-  function setupCopy(canChangeLater) {
-    return canChangeLater
-      ? 'Pick what shows up on your home screen. You can change this anytime from your member portal.'
-      : 'Libraries are set when your invite is created. Ask us if you need changes later.';
+  /** Lede copy for the setup step: libraries are chosen once, with the invite. */
+  function setupCopy() {
+    return 'Libraries are set when your invite is created. Ask us if you need changes later.';
   }
 
   root.MemberHubLibraryPicker = { render, selectedIds, setBusy, setupCopy, iconFor };

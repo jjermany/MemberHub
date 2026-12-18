@@ -164,11 +164,6 @@ const state = {
       const dashboardSetupLink = document.getElementById('dashboard-setup-link');
       const changePasswordButton = document.getElementById('change-password-button');
       const onboardingPanel = document.getElementById('onboarding-panel');
-      const siloInvitePanel = document.getElementById('silo-invite-panel');
-      const siloInviteMessage = document.getElementById('silo-invite-message');
-      const siloInviteResend = document.getElementById('silo-invite-resend');
-      const siloInviteStatus = document.getElementById('silo-invite-status');
-      const siloInviteState = { resending: false, message: '', tone: '', timer: null };
       const stepAccount = document.getElementById('step-account');
       const stepEmail = document.getElementById('step-email');
       const stepSubscription = document.getElementById('step-subscription');
@@ -1031,174 +1026,6 @@ const state = {
             announcementDismissButton.setAttribute('aria-hidden', 'true');
           }
         }
-      }
-
-      function formatResendTime(iso) {
-        const date = new Date(iso);
-        if (Number.isNaN(date.getTime())) return '';
-        const sameDay = date.toDateString() === new Date().toDateString();
-        return sameDay
-          ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-          : date.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-      }
-
-      // The pending Silo invite panel on the Setup tab; hidden without one.
-      function renderSiloInvite(invite) {
-        if (!siloInvitePanel) return;
-        if (siloInviteState.timer) {
-          window.clearTimeout(siloInviteState.timer);
-          siloInviteState.timer = null;
-        }
-        if (!invite) {
-          siloInvitePanel.hidden = true;
-          siloInviteState.message = '';
-          return;
-        }
-        siloInvitePanel.hidden = false;
-        const sender =
-          invite.sentBy === 'silo' ? 'Silo' : invite.sentBy === 'member_hub' ? getBrandName() : '';
-        siloInviteMessage.textContent = sender
-          ? `Check your inbox for an invitation from ${sender}, sent to ${invite.sentTo}.`
-          : `Check your inbox for your invitation, sent to ${invite.sentTo}.`;
-
-        const limitedUntil = invite.resendAvailableAt;
-        siloInviteResend.disabled = siloInviteState.resending || Boolean(limitedUntil);
-        siloInviteStatus.className = 'status-text';
-        if (siloInviteState.tone) siloInviteStatus.classList.add(siloInviteState.tone);
-        siloInviteStatus.replaceChildren();
-        const parts = [];
-        if (siloInviteState.message) parts.push(siloInviteState.message);
-        if (limitedUntil) {
-          parts.push(`You can resend again at ${formatResendTime(limitedUntil)}. Still stuck?`);
-        }
-        siloInviteStatus.append(parts.join(' '));
-        if (limitedUntil) {
-          const support = document.createElement('a');
-          support.href = '#dashboard-tab-support';
-          support.textContent = 'Contact Support';
-          support.addEventListener('click', (event) => {
-            event.preventDefault();
-            setActiveDashboardTab('support');
-            const supportTab = document.getElementById('dashboard-tab-support');
-            if (supportTab) supportTab.focus();
-          });
-          siloInviteStatus.append(' ', support, '.');
-          // Enable the button again once the wait is over.
-          const waitMs = Date.parse(limitedUntil) - Date.now();
-          if (waitMs > 0 && waitMs < 2 ** 31 - 1) {
-            siloInviteState.timer = window.setTimeout(() => {
-              if (state.data && state.data.siloInvite === invite) {
-                state.data.siloInvite = { ...invite, resendAvailableAt: null };
-                renderSiloInvite(state.data.siloInvite);
-              }
-            }, waitMs + 1000);
-          }
-        }
-      }
-
-      if (siloInviteResend) {
-        siloInviteResend.addEventListener('click', async () => {
-          if (siloInviteResend.disabled) return;
-          siloInviteState.resending = true;
-          siloInviteState.message = 'Sending a new invitation…';
-          siloInviteState.tone = 'info';
-          renderSiloInvite(state.data && state.data.siloInvite);
-          try {
-            const response = await sessionFetch('/api/customer/invite/resend', { method: 'POST' });
-            const payload = (await readJsonResponse(response)) || {};
-            updateSessionTokenFromResponse(payload);
-            if (response.ok) {
-              siloInviteState.message = payload.message || '';
-              siloInviteState.tone = 'success';
-              if (state.data) state.data.siloInvite = payload.siloInvite || null;
-            } else {
-              siloInviteState.message = payload.error || 'We couldn’t resend your invitation.';
-              siloInviteState.tone = 'error';
-              if (response.status === 429 && state.data && state.data.siloInvite && payload.resendAvailableAt) {
-                siloInviteState.message = '';
-                siloInviteState.tone = '';
-                state.data.siloInvite = { ...state.data.siloInvite, resendAvailableAt: payload.resendAvailableAt };
-              }
-            }
-          } catch (err) {
-            siloInviteState.message = 'We couldn’t resend your invitation. Try again in a few minutes.';
-            siloInviteState.tone = 'error';
-          } finally {
-            siloInviteState.resending = false;
-            renderSiloInvite(state.data && state.data.siloInvite);
-          }
-        });
-      }
-
-      /** The "Welcome to Silo" card: features, app links, and how to sign in. */
-      function renderSiloWelcome(welcome) {
-        document.querySelectorAll('[data-silo-welcome]').forEach((card) => {
-          card.replaceChildren();
-          if (!welcome || !welcome.title) {
-            card.classList.add('hidden');
-            return;
-          }
-          const make = (tag, className, text) => {
-            const node = document.createElement(tag);
-            if (className) node.className = className;
-            if (text) node.textContent = text;
-            return node;
-          };
-          // Written for Silo; it mentions Plex on purpose, so the page's
-          // Plex-to-Silo rename (media-server.js) leaves it alone.
-          card.setAttribute('data-keep-plex', '');
-          const title = make('h2', 'section-title', welcome.title);
-          title.id = card.getAttribute('aria-labelledby') || '';
-          card.append(title, make('p', 'muted', welcome.intro));
-
-          const features = make('ul', 'silo-welcome-features');
-          (welcome.features || []).forEach((feature) => {
-            const item = make('li');
-            item.append(make('strong', '', feature.title), make('span', 'muted small', feature.text));
-            features.append(item);
-          });
-          card.append(features);
-
-          card.append(make('h3', 'silo-welcome-heading', 'Get the app'));
-          const apps = make('div', 'silo-welcome-apps');
-          (welcome.apps || []).forEach((app) => {
-            if (!/^https:\/\//.test(String(app.url || ''))) return;
-            const link = make('a', 'button-link button-secondary');
-            link.href = app.url;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.append(make('strong', '', app.store), make('span', 'silo-welcome-devices', app.devices));
-            apps.append(link);
-          });
-          card.append(apps, make('p', 'muted small silo-welcome-tv-label', 'On your TV:'));
-          const tvList = make('ul', 'silo-welcome-tv muted small');
-          (Array.isArray(welcome.tv) ? welcome.tv : []).forEach((tv) => {
-            const item = make('li');
-            item.append(make('strong', '', `${tv.device}: `), `search “${tv.search}” in the `);
-            if (/^https:\/\//.test(String(tv.url || ''))) {
-              const link = make('a', '', tv.store);
-              link.href = tv.url;
-              link.target = '_blank';
-              link.rel = 'noopener noreferrer';
-              item.append(link);
-            } else {
-              item.append(tv.store);
-            }
-            item.append('.');
-            tvList.append(item);
-          });
-          card.append(tvList);
-          const signIn = welcome.signIn && typeof welcome.signIn === 'object' ? welcome.signIn : null;
-          if (signIn) {
-            card.append(make('h3', 'silo-welcome-heading', 'Sign in'), make('p', 'muted small', signIn.intro));
-            const details = make('dl', 'silo-welcome-signin');
-            (Array.isArray(signIn.details) ? signIn.details : []).forEach((row) => {
-              details.append(make('dt', '', row.label), make('dd', '', row.value));
-            });
-            card.append(details, make('p', 'muted small', signIn.help));
-          }
-          card.classList.remove('hidden');
-        });
       }
 
       function renderOverseerrIntegration(integrations) {
@@ -2408,16 +2235,15 @@ const state = {
           return;
         }
         setElementVisibility(librariesCard, true);
-        const editable = Boolean(view.canChangeLater) || !view.locked;
+        const editable = !view.locked;
         const helper = getLibraryPicker();
         if (editable) {
           renderLibraryTiles(picker, options);
           setElementVisibility(picker.grid, true);
           setElementVisibility(librariesCardActions, true);
           if (librariesCardNote) {
-            librariesCardNote.textContent = view.canChangeLater
-              ? 'Pick what shows up on your home screen. You can change this anytime.'
-              : 'Libraries are set when your invite is created. Ask us if you need changes later.';
+            librariesCardNote.textContent =
+              'Libraries are set when your invite is created. Ask us if you need changes later.';
           }
           return;
         }
@@ -2599,7 +2425,6 @@ const state = {
         const libraries = data && data.libraries ? data.libraries : null;
         const librariesNeeded = Boolean(libraries && libraries.needsChoice);
         const librariesComplete = !librariesNeeded;
-        const canChangeLibrariesLater = Boolean(libraries && libraries.canChangeLater);
         const allComplete =
           accountComplete &&
           emailComplete &&
@@ -2622,12 +2447,11 @@ const state = {
 
         const showLibrariesStep = librariesNeeded || librariesSavedThisSession;
         setElementVisibility(stepLibraries, showLibrariesStep);
-        const showPlexStep = !(data && data.mediaServer && data.mediaServer.id === 'silo');
 
         const steps = [
           { el: stepAccount, complete: accountComplete, visible: true },
           { el: stepEmail, complete: emailComplete, visible: true },
-          { el: stepPlex, complete: plexLinked, visible: showPlexStep },
+          { el: stepPlex, complete: plexLinked, visible: true },
           { el: stepLibraries, complete: librariesComplete, visible: showLibrariesStep },
           { el: stepSubscription, complete: accessActive, visible: true },
           { el: stepComplete, complete: allComplete, visible: true },
@@ -2670,9 +2494,7 @@ const state = {
         if (stepLibrariesNote) {
           const picker = getLibraryPicker();
           if (librariesComplete) {
-            stepLibrariesNote.textContent = canChangeLibrariesLater
-              ? 'Libraries saved. You can change them anytime under Account.'
-              : 'Libraries saved.';
+            stepLibrariesNote.textContent = 'Libraries saved.';
           } else if (!emailComplete) {
             stepLibrariesNote.textContent =
               'Verify your email first, then choose the libraries you want.';
@@ -2680,7 +2502,7 @@ const state = {
             stepLibrariesNote.textContent =
               'Connect Plex first, then choose the libraries you want.';
           } else if (picker) {
-            stepLibrariesNote.textContent = picker.setupCopy(canChangeLibrariesLater);
+            stepLibrariesNote.textContent = picker.setupCopy();
           }
         }
         if (librariesCurrent) {
@@ -2782,14 +2604,6 @@ const state = {
       }
 
       function renderDashboard(data) {
-        renderDashboardContent(data);
-        // Dynamic copy is written for Plex; relabel after every render.
-        if (window.MemberHubMediaServer && data && data.mediaServer) {
-          window.MemberHubMediaServer.apply(data.mediaServer);
-        }
-      }
-
-      function renderDashboardContent(data) {
         const previousInvite = state.data && state.data.invite ? state.data.invite : null;
         const previousInviteId = getInviteIdentifier(previousInvite);
         const previouslyAuthenticated = Boolean(
@@ -2806,8 +2620,6 @@ const state = {
           : state.announcement;
         renderAnnouncementBanner(announcementPayload);
         renderOverseerrIntegration(data && data.integrations);
-        renderSiloWelcome(data && data.authenticated ? data.siloWelcome : null);
-        renderSiloInvite(data && data.authenticated ? data.siloInvite : null);
 
         if (!data || !data.authenticated) {
           loginPanel.classList.remove('hidden');
@@ -3383,10 +3195,7 @@ const state = {
 
         const identifier = donor.name || donor.email || donor.subscriptionId || '';
         if (identifier) {
-          const serverLabel = window.MemberHubMediaServer
-            ? window.MemberHubMediaServer.label()
-            : 'Plex';
-          document.title = `${serverLabel} Dashboard • ${identifier}`;
+          document.title = `Plex Dashboard • ${identifier}`;
         }
       }
 

@@ -27,7 +27,7 @@ test('courtesy grants remain independent of recorded billing status', () => {
   assert.equal(getMemberNextStep({ donor: ready, paypal: { refreshError: 'unavailable' } }, now).key, 'billing');
 });
 test('member guidance sends members who must pick libraries to the library step', () => {
-  const libraries = { needsChoice: true, canChangeLater: true };
+  const libraries = { needsChoice: true };
   const next = getMemberNextStep({ donor: ready, libraries }, now);
   assert.equal(next.key, 'libraries');
   assert.equal(next.target, 'libraries');

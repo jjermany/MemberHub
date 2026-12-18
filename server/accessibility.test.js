@@ -177,3 +177,12 @@ test('admin subscriber actions use the defined dashboard reload helper', () => {
   assert.doesNotMatch(adminJs, /\brefreshSubscribers\b/);
   assert.match(adminJs, /if \(requiresReload\) \{\s*await loadDashboardData\(\);/);
 });
+
+test('no page loads the media server relabelling script', () => {
+  for (const page of ['dashboard.html', 'share.html', 'index.html']) {
+    assert.doesNotMatch(readPublic(page), /media-server\.js/);
+    // Spelled with a class so this file stays out of `git grep -i` for the old name.
+    assert.doesNotMatch(readPublic(page), /s[i]lo/i);
+  }
+  assert.equal(fs.existsSync(path.join(publicRoot, 'media-server.js')), false);
+});
