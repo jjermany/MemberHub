@@ -1988,3 +1988,19 @@ test('revokeUser matches a share by any of the emails given', async () => {
 
   assert.deepEqual(result, { success: true, shareId: '55', unfriended: false });
 });
+
+test('revokeUser reports the unfriend error when no share is found', async () => {
+  const { result } = await runRevoke({
+    args: { plexAccountId: '9001', email: 'member@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(OTHER_SHARE_XML),
+      [`GET ${REVOKE_FRIENDS_URL}`]: () => {
+        throw new Error('socket hang up');
+      },
+    },
+  });
+
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'User not found on Plex server');
+  assert.match(result.unfriendError, /socket hang up/);
+});

@@ -2884,6 +2884,7 @@ async function revokeUser({ plexAccountId, email, emails }) {
     }
     if (friendResult.error) {
       logger.warn(`Plex unfriend failed after "${reason}": ${friendResult.error}`);
+      return { success: false, reason, unfriendError: friendResult.error };
     }
     return { success: false, reason };
   };
