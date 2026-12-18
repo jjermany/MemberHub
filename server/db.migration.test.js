@@ -333,24 +333,3 @@ test('updateInviteLink replaces the link and expiry', (t) => {
   assert.equal(out.inviteUrl, 'https://x/new');
   assert.equal(out.expiresAt, '2026-12-20T00:00:00.000Z');
 });
-
-test('invite resends are listed per member since a time', (t) => {
-  const out = runInFreshDb(t, 'member-hub-resends-', `
-    const a = mkDonor('a');
-    const b = mkDonor('b');
-    store.recordInviteResend(a);
-    store.recordInviteResend(a);
-    store.recordInviteResend(b);
-    const since = new Date(Date.now() - 3600 * 1000).toISOString();
-    const future = new Date(Date.now() + 3600 * 1000).toISOString();
-    console.log(JSON.stringify({
-      a: store.listInviteResendsSince(a, since),
-      b: store.listInviteResendsSince(b, since),
-      none: store.listInviteResendsSince(a, future),
-    }));
-  `);
-  assert.equal(out.a.length, 2);
-  assert.equal(out.b.length, 1);
-  assert.equal(out.none.length, 0);
-  assert.ok(!Number.isNaN(Date.parse(out.a[0])));
-});

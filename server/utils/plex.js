@@ -232,8 +232,8 @@ function annotateDonorWithPlex(donor, context) {
 
 /**
  * Loads users, shares and pending invites into a lookup index. `provider`
- * defaults to the active media server; pass a provider module (plex or silo)
- * to inspect a specific server, e.g. when moving members between them.
+ * defaults to the active media server; pass a provider module to inspect a
+ * specific one.
  */
 async function loadPlexContext({ logContext, provider = plexService } = {}) {
   if (!provider.isConfigured()) {

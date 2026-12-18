@@ -1131,14 +1131,6 @@ const statements = {
          expires_at = @expiresAt
      WHERE id = @id`
   ),
-  insertInviteResend: db.prepare(
-    'INSERT INTO invite_resends (donor_id, created_at) VALUES (?, ?)'
-  ),
-  listInviteResendsSince: db.prepare(
-    `SELECT created_at FROM invite_resends
-     WHERE donor_id = ? AND created_at >= ?
-     ORDER BY created_at DESC, id DESC`
-  ),
   updateInviteEmailSent: db.prepare(
     `UPDATE invites
      SET email_sent_at = CURRENT_TIMESTAMP
@@ -1166,17 +1158,6 @@ const statements = {
      WHERE id = @id`
   ),
   getInviteById: db.prepare('SELECT * FROM invites WHERE id = ?'),
-  listInvitesAwaitingReadyEmail: db.prepare(
-    `SELECT * FROM invites
-     WHERE plex_invite_id LIKE 'silo-invite:%'
-       AND revoked_at IS NULL
-       AND ready_email_sent_at IS NULL
-       AND created_at >= datetime('now', '-30 days')
-     ORDER BY id`
-  ),
-  updateInviteReadyEmailSent: db.prepare(
-    `UPDATE invites SET ready_email_sent_at = CURRENT_TIMESTAMP WHERE id = ?`
-  ),
   getLatestInviteForDonor: db.prepare(
     `SELECT * FROM invites
      WHERE donor_id = ?
@@ -1980,15 +1961,6 @@ function getInviteById(inviteId) {
   return mapInvite(statements.getInviteById.get(inviteId));
 }
 
-/** Silo invites from the last 30 days still waiting for the "all set" email. */
-function listInvitesAwaitingReadyEmail() {
-  return statements.listInvitesAwaitingReadyEmail.all().map(mapInvite);
-}
-
-function markInviteReadyEmailSent(inviteId) {
-  statements.updateInviteReadyEmailSent.run(inviteId);
-}
-
 function markInviteEmailSent(inviteId) {
   statements.updateInviteEmailSent.run(inviteId);
   return mapInvite(statements.getInviteById.get(inviteId));
@@ -2014,16 +1986,6 @@ function updateInviteLink(inviteId, { inviteUrl, expiresAt = null } = {}) {
     expiresAt: expiresAt || null,
   });
   return mapInvite(statements.getInviteById.get(inviteId));
-}
-
-function recordInviteResend(donorId) {
-  statements.insertInviteResend.run(donorId, new Date().toISOString());
-}
-
-function listInviteResendsSince(donorId, sinceIso) {
-  return statements.listInviteResendsSince
-    .all(donorId, sinceIso)
-    .map((row) => row.created_at);
 }
 
 function revokeInvite(inviteId) {
@@ -3072,12 +3034,8 @@ module.exports = {
   markInviteEmailSent,
   recordInviteDelivery,
   updateInviteLink,
-  recordInviteResend,
-  listInviteResendsSince,
   revokeInvite,
   getInviteById,
-  listInvitesAwaitingReadyEmail,
-  markInviteReadyEmailSent,
   markPlexRevoked,
   getLatestInviteForDonor,
   getLatestActiveInviteForDonor,

@@ -14,14 +14,12 @@
  */
 
 const plex = require('./plex');
-const silo = require('./silo');
-const { getMediaServerSettings, getMediaServerInfo } = require('../state/settings');
+const { getMediaServerInfo } = require('../state/settings');
 
-const PROVIDERS = { plex, silo };
+const PROVIDERS = { plex };
 
 function getProviderId() {
-  const { provider } = getMediaServerSettings();
-  return provider === 'silo' ? 'silo' : 'plex';
+  return 'plex';
 }
 
 /** The provider module for an id ('plex' or 'silo'), or null. */
@@ -48,12 +46,7 @@ module.exports = {
   getProviderInfo: getMediaServerInfo,
   isConfigured: dispatch('isConfigured'),
   createInvite: dispatch('createInvite'),
-  // An invite is cancelled on the server that created it, whichever provider
-  // is active now.
-  cancelInvite: (inviteId, ...rest) =>
-    silo.isSiloInviteId(String(inviteId || ''))
-      ? silo.cancelInvite(inviteId, ...rest)
-      : plex.cancelInvite(inviteId, ...rest),
+  cancelInvite: (...args) => plex.cancelInvite(...args),
   listUsers: dispatch('listUsers'),
   getCurrentPlexShares: dispatch('getCurrentPlexShares'),
   revokeUser: dispatch('revokeUser'),

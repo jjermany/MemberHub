@@ -21,7 +21,6 @@ const {
 } = require('../db');
 const settingsStore = require('../state/settings');
 const plex = require('./plex');
-const silo = require('./silo');
 const memberLibraries = require('./member-libraries');
 
 function resetDatabase() {
@@ -120,11 +119,11 @@ test('a refresh that returns no libraries keeps the saved catalog', async (t) =>
 
 test('setVisibility updates only known libraries', () => {
   resetDatabase();
-  saveCatalog('silo', [
+  saveCatalog('plex', [
     { id: 'a', title: 'Movies', visibility: 'available' },
     { id: 'b', title: 'Shows', visibility: 'available' },
   ]);
-  const catalog = memberLibraries.setVisibility('silo', { b: 'hidden', zzz: 'hidden', a: 'bogus' });
+  const catalog = memberLibraries.setVisibility('plex', { b: 'hidden', zzz: 'hidden', a: 'bogus' });
   assert.deepEqual(visibilityOf(catalog), { a: 'available', b: 'hidden' });
 });
 
@@ -192,7 +191,6 @@ test('needsLibraryChoice is true only for new members with no picks and no invit
   const fresh = donorWithPicks(null);
   assert.equal(memberLibraries.needsLibraryChoice(fresh, 'plex'), true);
   assert.equal(memberLibraries.needsLibraryChoice(donorWithPicks(['1']), 'plex'), false);
-  assert.equal(memberLibraries.hasChosen(donorWithPicks(['1']), 'silo'), false, 'choices are per server');
 
   const invited = donorWithPicks(null);
   createInviteRecord({ donorId: invited.id, inviteId: 'x', inviteUrl: 'https://example.com', recipientEmail: invited.email });
@@ -201,6 +199,28 @@ test('needsLibraryChoice is true only for new members with no picks and no invit
   const preexisting = createDonor({ email: 'old@example.com', name: 'Old', status: 'active' });
   db.prepare('UPDATE donors SET had_preexisting_access = 1 WHERE id = ?').run(preexisting.id);
   assert.equal(memberLibraries.needsLibraryChoice(getDonorById(preexisting.id), 'plex'), false);
+});
+
+test('a member whose stored selection has no picks left is asked to choose again', async () => {
+  resetDatabase();
+  seedCatalog();
+  // What the upgrade cleanup leaves for a member whose only picks were removed.
+  const leftover = createDonor({ email: 'leftover@example.com', name: 'Leftover', status: 'active' });
+  db.prepare('UPDATE donors SET library_selection = ? WHERE id = ?').run('{"chosenAt":{}}', leftover.id);
+  const donor = getDonorById(leftover.id);
+  assert.deepEqual(donor.librarySelection, { chosenAt: {} });
+
+  assert.equal(memberLibraries.hasChosen(donor, 'plex'), false);
+  assert.equal(memberLibraries.needsLibraryChoice(donor, 'plex'), true);
+  assert.equal(await memberLibraries.waitsForLibraryChoice(donor, 'plex'), true);
+
+  const resolved = await memberLibraries.resolveMemberLibraries(donor, 'plex');
+  assert.deepEqual(resolved, await memberLibraries.resolveMemberLibraries(donorWithPicks(null), 'plex'));
+  assert.deepEqual(resolved, ['1', '2'], 'never an empty list');
+  assert.deepEqual(
+    await memberLibraries.getMemberLibraryOptions(donor, 'plex'),
+    await memberLibraries.getMemberLibraryOptions(donorWithPicks(null), 'plex')
+  );
 });
 
 test('member options list available libraries plus their own hidden picks and grants', async () => {
@@ -265,17 +285,6 @@ test('member counts reflect saved picks', () => {
   assert.deepEqual(memberLibraries.countMembersByLibrary('plex'), { 1: 2, 2: 1 });
 });
 
-test('mapPicks matches libraries between servers by title, ignoring case', () => {
-  resetDatabase();
-  seedCatalog();
-  saveCatalog('silo', [
-    { id: 'lib_m', title: 'movies', visibility: 'available' },
-    { id: 'lib_k', title: 'Kids', visibility: 'available' },
-  ]);
-  assert.deepEqual(memberLibraries.mapPicks(donorWithPicks(['1', '2']), 'plex', 'silo'), ['lib_m']);
-  assert.deepEqual(memberLibraries.mapPicks(donorWithPicks(null), 'plex', 'silo'), []);
-});
-
 test('a member only waits to choose when there is something to choose from', async (t) => {
   resetDatabase();
   serveLibraries(t, plex, new Error('offline'));
@@ -286,19 +295,15 @@ test('a member only waits to choose when there is something to choose from', asy
   assert.equal(await memberLibraries.waitsForLibraryChoice(donorWithPicks(['1']), 'plex'), false);
 });
 
-test('invite library fields carry the resolved ids for both providers, or nothing', async (t) => {
+test('invite library fields carry the resolved ids, or nothing', async (t) => {
   resetDatabase();
   seedCatalog();
   assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(['2']), 'plex'), {
     librarySectionIds: ['2'],
-    libraryIds: ['2'],
   });
-  // A member who never chose gets the defaults for a new invite, but an
-  // existing server account keeps the libraries it has.
+  // A member who never chose gets the available defaults.
   assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(null), 'plex'), {
     librarySectionIds: ['1', '2'],
-    libraryIds: ['1', '2'],
-    keepAccountLibraries: true,
   });
   saveCatalog('plex', [{ id: '1', title: 'Movies', visibility: 'hidden' }]);
   assert.deepEqual(await memberLibraries.inviteLibraryFields(donorWithPicks(null), 'plex'), {});
@@ -307,9 +312,9 @@ test('invite library fields carry the resolved ids for both providers, or nothin
 test('a failed catalog build is not retried for a minute', async (t) => {
   resetDatabase();
   memberLibraries._resetCatalogFailures();
-  const calls = serveLibraries(t, silo, new Error('offline'));
-  assert.deepEqual(await memberLibraries.ensureCatalog('silo'), []);
-  assert.deepEqual(await memberLibraries.ensureCatalog('silo'), []);
+  const calls = serveLibraries(t, plex, new Error('offline'));
+  assert.deepEqual(await memberLibraries.ensureCatalog('plex'), []);
+  assert.deepEqual(await memberLibraries.ensureCatalog('plex'), []);
   assert.equal(calls(), 1);
   memberLibraries._resetCatalogFailures();
 });

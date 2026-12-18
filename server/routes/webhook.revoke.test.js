@@ -18,8 +18,6 @@ const { db, createDonor, getDonorById, getRecentEvents, updateDonorStatus } = re
 const paypalService = require('../services/paypal');
 const plexService = require('../services/plex');
 const emailService = require('../services/email');
-const settingsStore = require('../state/settings');
-const nodemailer = require('nodemailer');
 
 function resetDatabase() {
   db.exec(`
@@ -270,32 +268,6 @@ test('a late payment does not reactivate a cancelled subscription', { concurrenc
   assert.equal(getDonorById(donor.id).status, 'cancelled');
 });
 
-test('emails use the selected media server name', { concurrency: false }, async (t) => {
-  resetDatabase();
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  const smtp = { host: 'smtp.test', port: 2525, secure: false, user: '', pass: '', from: 'a@example.com' };
-  const sent = [];
-  stub(t, nodemailer, 'createTransport', () => ({
-    sendMail: async (message) => {
-      sent.push(message);
-      return {};
-    },
-  }));
-
-  await emailService.sendInviteEmail(
-    { to: 'm@example.com', inviteUrl: 'https://silo.example.com/invite#t', name: 'M', subscriptionId: 'I-1' },
-    smtp
-  );
-  assert.equal(sent[0].subject, 'Welcome to Silo');
-  // The only Plex mentions are the welcome's own migration lines.
-  assert.doesNotMatch(
-    sent[0].text.replace(/migrating from Plex|Plex keeps working/g, ''),
-    /\bPlex\b/
-  );
-  assert.match(sent[0].text, /invite#t/);
-});
-
 test('a late payment for a removed subscriber does not recreate active access', { concurrency: false }, async (t) => {
   resetDatabase();
   stub(t, paypalService, 'verifyWebhookSignature', async () => ({ verified: true }));
@@ -316,26 +288,4 @@ test('a late payment for a removed subscriber does not recreate active access', 
   const row = db.prepare("SELECT status FROM donors WHERE paypal_subscription_id = 'I-REMOVED'").get();
   assert.ok(row);
   assert.equal(row.status, 'cancelled');
-});
-
-test('switching to Silo still revokes access members hold on Plex', { concurrency: false }, async (t) => {
-  resetDatabase();
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  const silo = require('../services/silo');
-  const plexCalls = [];
-  stub(t, silo, 'isConfigured', () => true);
-  stub(t, silo, 'revokeUser', async () => ({ success: false, reason: 'No Silo account matches' }));
-  stub(t, plexService, 'isConfigured', () => true);
-  stub(t, plexService, 'revokeUser', async (args) => {
-    plexCalls.push(args);
-    return { success: true };
-  });
-  const donor = createDonor({ email: 'old@example.com', subscriptionId: 'I-OLD', status: 'cancelled' });
-  db.prepare('UPDATE donors SET plex_account_id = ? WHERE id = ?').run('123456', donor.id);
-
-  const outcome = await webhookRouter.revokeDonorAccess(getDonorById(donor.id), { context: 'test' });
-  assert.equal(outcome.completed, true);
-  assert.equal(plexCalls.length, 1);
-  assert.equal(plexCalls[0].plexAccountId, '123456');
 });

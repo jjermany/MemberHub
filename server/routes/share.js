@@ -172,18 +172,10 @@ function rejectUnavailableShareLink(shareLink, res) {
 const mediaServer = require('../services/media-server');
 
 function hasPlexLink(donor) {
-  // Only Plex requires members to link an account; other media servers
-  // (Silo) invite by email.
-  if (!mediaServer.requiresAccountLink()) {
-    return Boolean(donor);
-  }
   return Boolean(donor && donor.plexAccountId);
 }
 
 function requiresPlexRelink(donor) {
-  if (!mediaServer.requiresAccountLink()) {
-    return false;
-  }
   if (!donor || !donor.plexAccountId) {
     return false;
   }

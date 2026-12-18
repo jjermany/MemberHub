@@ -3,15 +3,15 @@
 /**
  * Which media libraries each member gets.
  *
- * The admin keeps a catalog per media server (settings `plex.libraryCatalog`,
- * `silo.libraryCatalog`): every library on the server, marked `available`
+ * The admin keeps a catalog of the Plex server's libraries (setting
+ * `plex.libraryCatalog`): every library on the server, marked `available`
  * (members may choose it) or `hidden` (members never see it). Members pick
  * from the available ones; the picks are stored on the donor row:
  *
  *   {
- *     plex: ['1', '3'], silo: ['lib_a'],          // picks per server
- *     grants: { silo: ['lib_x'] },                // hidden libraries the admin gave them
- *     chosenAt: { plex: ISO, silo: ISO },         // set once a pick was saved
+ *     plex: ['1', '3'],                           // picks
+ *     grants: { plex: ['5'] },                    // hidden libraries the admin gave them
+ *     chosenAt: { plex: ISO },                    // set once a pick was saved
  *   }
  *
  * `resolveMemberLibraries` turns that into the ids every invite path sends.
@@ -33,7 +33,7 @@ const HIDDEN = 'hidden';
 
 // The old "libraries shared with new subscribers" setting, read only to build
 // the first catalog.
-const LEGACY_DEFAULT_KEYS = { plex: 'librarySectionIds', silo: 'libraryIds' };
+const LEGACY_DEFAULT_KEYS = { plex: 'librarySectionIds' };
 
 function badRequest(message) {
   const err = new Error(message);
@@ -204,18 +204,13 @@ async function waitsForLibraryChoice(donor, providerId) {
 }
 
 /**
- * The library fields for a createInvite call. Plex reads librarySectionIds
- * and Silo reads libraryIds; both get the same ids. Empty when the server
- * default applies.
+ * The library fields for a createInvite call. Empty when the server default
+ * applies.
  */
 async function inviteLibraryFields(donor, providerId) {
   const libs = await resolveMemberLibraries(donor, providerId);
   if (!libs) return {};
-  const fields = { librarySectionIds: libs, libraryIds: libs };
-  // Defaults are for new invites only: an existing account of a member who
-  // never chose keeps the libraries it has.
-  if (!hasChosen(donor, providerId)) fields.keepAccountLibraries = true;
-  return fields;
+  return { librarySectionIds: libs };
 }
 
 async function resolveMemberLibraries(donor, providerId) {
@@ -255,11 +250,9 @@ async function getMemberLibraryOptions(donor, providerId, { includeHidden = fals
 /**
  * Saves a member's picks for one server. Members may pick available
  * libraries, admin grants and anything they already had; the admin may pick
- * hidden libraries too, which records them as grants. `adopt` stores
- * libraries the member already has on the server as-is (no grant changes).
- * Throws a 400 error for an empty or disallowed selection.
+ * hidden libraries too, which records them as grants. Throws a 400 error for an empty or disallowed selection.
  */
-function saveMemberPicks(donor, providerId, ids, { byAdmin = false, adopt = false, chosenAt } = {}) {
+function saveMemberPicks(donor, providerId, ids, { byAdmin = false, chosenAt } = {}) {
   const catalog = getCatalog(providerId);
   if (!catalog.length) {
     throw badRequest('Libraries are not available yet. Try again in a moment.');
@@ -278,7 +271,7 @@ function saveMemberPicks(donor, providerId, ids, { byAdmin = false, adopt = fals
     if (!lib) {
       throw badRequest('One of those libraries is no longer on the server. Refresh and try again.');
     }
-    if (!byAdmin && !adopt && lib.visibility === HIDDEN && !grants.has(id) && !previous.has(id)) {
+    if (!byAdmin && lib.visibility === HIDDEN && !grants.has(id) && !previous.has(id)) {
       throw badRequest('One of those libraries is not available.');
     }
   });
@@ -304,18 +297,6 @@ function countMembersByLibrary(providerId) {
   return counts;
 }
 
-/** Maps a member's picks on one server to the other's ids by library title. */
-function mapPicks(donor, fromId, toId) {
-  const picks = picksOf(donor, fromId);
-  if (!picks) return [];
-  const fromTitles = new Map(getCatalog(fromId).map((lib) => [lib.id, lib.title.toLowerCase()]));
-  const toByTitle = new Map(getCatalog(toId).map((lib) => [lib.title.toLowerCase(), lib.id]));
-  const mapped = picks
-    .map((id) => toByTitle.get(fromTitles.get(id)))
-    .filter(Boolean);
-  return [...new Set(mapped)];
-}
-
 module.exports = {
   AVAILABLE,
   HIDDEN,
@@ -331,7 +312,6 @@ module.exports = {
   resolveMemberLibraries,
   getMemberLibraryOptions,
   saveMemberPicks,
-  mapPicks,
   _resetCatalogFailures: () => {
     Object.keys(lastFailureAt).forEach((key) => delete lastFailureAt[key]);
   },
