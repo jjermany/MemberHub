@@ -644,13 +644,17 @@ function buildPlexRevocationContext(donor) {
   const inviteForPlex = activeInvite || latestInvite || null;
   const donorForCandidates = { ...donor, invites };
   const emailCandidates = collectDonorEmailCandidates(donorForCandidates);
-  const idCandidates = collectDonorIdCandidates(donorForCandidates);
+  // Only a real Plex account id may identify the account to revoke: an
+  // invite id is a different kind of id and could collide with another user.
+  const accountIds = [donor.plexAccountId, ...invites.map((invite) => invite && invite.plexAccountId)]
+    .map((value) => (value === null || value === undefined ? '' : String(value).trim()))
+    .filter(Boolean);
 
   return {
     invites,
     activeInvite,
     inviteForPlex,
-    plexAccountId: idCandidates.length > 0 ? idCandidates[0] : null,
+    plexAccountId: accountIds.length > 0 ? accountIds[0] : null,
     plexEmail: emailCandidates.length > 0 ? emailCandidates[0] : null,
   };
 }

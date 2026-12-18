@@ -104,8 +104,6 @@ console.log('');
         console.log('- The user has an invite but hasn\'t accepted it yet');
       } else if (result.reason === 'Plex integration disabled') {
         console.log('\nPlex integration is not configured. Check your .env file.');
-      } else if (result.reason === 'Share not found on Plex server (may already be removed)') {
-        console.log('\nThe share was already removed or never existed.');
       }
     }
   } catch (err) {

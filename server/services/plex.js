@@ -2943,11 +2943,11 @@ async function revokeUser({ plexAccountId, email, emails }) {
 
   // With no share removed, the member may still be a friend: unfriend them
   // and count that as the revocation, or keep the original failure.
-  const unfriendWithoutShare = async (reason, share = null) => {
-    if (!share && !normalize(plexAccountId) && !normalize(email)) {
+  const unfriendWithoutShare = async (reason) => {
+    if (!normalize(plexAccountId) && !normalize(email)) {
       return { success: false, reason };
     }
-    const friendResult = await removeFriend(plex, pickFriend(share));
+    const friendResult = await removeFriend(plex, pickFriend(null));
     if (friendResult.unfriended) {
       return { success: true, shareId: null, unfriended: true };
     }
@@ -3029,14 +3029,11 @@ async function revokeUser({ plexAccountId, email, emails }) {
     throw new Error('Plex rejected the provided token');
   }
 
-  if (deleteResponse.status === 404 || deleteResponse.status === 410) {
-    return unfriendWithoutShare(
-      'Share not found on Plex server (may already be removed)',
-      targetShare
-    );
-  }
+  // The share was listed but is already gone: access is removed either way,
+  // so this is a revocation like any other, with no share id to report.
+  const shareAlreadyGone = deleteResponse.status === 404 || deleteResponse.status === 410;
 
-  if (!deleteResponse.ok) {
+  if (!shareAlreadyGone && !deleteResponse.ok) {
     const details = await extractErrorMessage(deleteResponse);
     const statusText = deleteResponse.statusText || 'Error';
     const suffix = details ? `: ${details}` : '';
@@ -3046,7 +3043,11 @@ async function revokeUser({ plexAccountId, email, emails }) {
   }
 
   const friendResult = await removeFriend(plex, pickFriend(targetShare));
-  const result = { success: true, shareId, unfriended: friendResult.unfriended };
+  const result = {
+    success: true,
+    shareId: shareAlreadyGone ? null : shareId,
+    unfriended: friendResult.unfriended,
+  };
   if (friendResult.error) {
     result.unfriendError = friendResult.error;
   }

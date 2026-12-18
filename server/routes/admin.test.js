@@ -2963,3 +2963,35 @@ test('admin resend says so when the member has no active invite', async (t) => {
   assert.equal((await response.json()).error, 'No active invite to email');
   assert.equal(emails.length, 0);
 });
+
+test('manual revoke never passes an invite id as the Plex account id', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  const calls = [];
+  stubModule(t, plexService, 'revokeUser', async (args) => {
+    calls.push(args);
+    return { success: true, shareId: '1', unfriended: true };
+  });
+  // No linked account id: only an invite, whose id is not a Plex user id.
+  const donor = createDonor({ email: 'invited@example.com', name: 'Invited', status: 'active' });
+  createInvite({
+    donorId: donor.id,
+    inviteId: '4242',
+    inviteUrl: 'https://plex.example/invite',
+    recipientEmail: donor.email,
+    createdBy: 'admin',
+  });
+
+  const response = await agent.request(`/api/admin/subscribers/${donor.id}/revoke-plex`, {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].plexAccountId, undefined);
+  assert.equal(calls[0].email, 'invited@example.com');
+});
