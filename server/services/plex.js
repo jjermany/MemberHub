@@ -9,7 +9,7 @@ const PLEX_TV_BASE_URL = 'https://plex.tv';
 const userListPathCache = new Map();
 const serverDescriptorCache = new Map();
 
-const V2_SHARED_SERVERS_PATH = '/api/v2/friends';
+// plex.tv lists both server shares and Plex Friends at this path.
 const V2_FRIENDS_PATH = '/api/v2/friends';
 const LEGACY_FRIENDS_PATH = '/api/friends';
 const LEGACY_SHARED_SERVERS_PATH = (serverId) =>
@@ -2005,7 +2005,7 @@ function filterFriendsPayloadByServer(data, serverIdentifier) {
 
 async function fetchSharedServerMembersV2(plex, headers) {
   const url =
-    `https://plex.tv${V2_SHARED_SERVERS_PATH}?` +
+    `https://plex.tv${V2_FRIENDS_PATH}?` +
     new URLSearchParams({ 'X-Plex-Token': plex.token }).toString();
 
   let response;
@@ -2753,35 +2753,90 @@ async function resolveInvitedIdByEmail(plex, email) {
   return null;
 }
 
+// Returns the list of friends, or null when the body is not a shape we know
+// (so that an unreadable list is not mistaken for "not a friend").
 function extractFriendEntries(data) {
   if (Array.isArray(data)) {
     return data;
   }
   const container = data && typeof data === 'object' ? data.MediaContainer || data : null;
-  if (!container) {
-    return [];
+  if (!container || typeof container !== 'object') {
+    return null;
   }
   for (const key of ['Metadata', 'User', 'friends']) {
     if (Array.isArray(container[key])) {
       return container[key];
     }
   }
-  return [];
+  // Plex leaves the list out of an empty MediaContainer.
+  if (container.size != null && Number(container.size) === 0) {
+    return [];
+  }
+  return null;
 }
 
 function describeFetchError(err) {
   return err && err.message ? err.message : String(err);
 }
 
-// Removes the member from the owner's Plex Friends list, whichever servers
-// they share. Never throws: failures come back as `error`.
-async function removeFriend(plex, { plexAccountId, emails = [] } = {}) {
-  const normalizedAccountId = normalize(plexAccountId);
-  const normalizedEmails = emails.map(normalize).filter(Boolean);
-  if (!normalizedAccountId && !normalizedEmails.length) {
-    return { unfriended: false };
+// Picks one Plex account from a list: an entry with the account id wins
+// wherever it is in the list; only when none has it is the email used.
+function findByAccountIdThenEmail(entries, { accountId, email }, { idsOf, emailsOf }) {
+  const objects = entries.filter((entry) => entry && typeof entry === 'object');
+  const normalizedAccountId = normalize(accountId);
+  if (normalizedAccountId) {
+    const byId = objects.find((entry) =>
+      idsOf(entry).some((value) => normalize(value) === normalizedAccountId)
+    );
+    if (byId) {
+      return byId;
+    }
   }
+  const normalizedEmail = normalize(email);
+  if (normalizedEmail) {
+    return (
+      objects.find((entry) =>
+        emailsOf(entry).some((value) => normalize(value) === normalizedEmail)
+      ) || null
+    );
+  }
+  return null;
+}
 
+const friendIds = (friend) => [friend.id, friend.uuid];
+
+// Picks the friend who is the same Plex account as a share: by the share's
+// user ids, or by its own emails when it carries no user id. Values that are
+// not user ids (the share's own id, the server's machine identifier) are left
+// out.
+function findFriendForShare(friends, share, notUserIds) {
+  const excluded = notUserIds.map(normalize).filter(Boolean);
+  const userIds = (Array.isArray(share.ids) ? share.ids : [])
+    .map(normalize)
+    .filter((value) => value && !excluded.includes(value));
+  const objects = friends.filter((entry) => entry && typeof entry === 'object');
+  if (userIds.length) {
+    return (
+      objects.find((friend) =>
+        friendIds(friend).some((value) => userIds.includes(normalize(value)))
+      ) || null
+    );
+  }
+  const shareEmails = (Array.isArray(share.emails) ? share.emails : [])
+    .map(normalize)
+    .filter(Boolean);
+  return (
+    objects.find((friend) => {
+      const friendEmail = normalize(friend.email);
+      return friendEmail && shareEmails.includes(friendEmail);
+    }) || null
+  );
+}
+
+// Removes one account from the owner's Plex Friends list, whichever servers
+// they share. `pickFriend` chooses it from the list. Never throws: failures
+// come back as `error`.
+async function removeFriend(plex, pickFriend) {
   let friends;
   try {
     const response = await fetch(buildPlexTvUrl(V2_FRIENDS_PATH, plex), {
@@ -2807,21 +2862,14 @@ async function removeFriend(plex, { plexAccountId, emails = [] } = {}) {
       error: `Failed to read the Plex friends list: ${describeFetchError(err)}`,
     };
   }
+  if (!friends) {
+    return {
+      unfriended: false,
+      error: 'Plex returned a friends list Member Hub could not read',
+    };
+  }
 
-  const friend = friends.find((entry) => {
-    if (!entry || typeof entry !== 'object') {
-      return false;
-    }
-    if (
-      normalizedAccountId &&
-      [entry.id, entry.uuid].some((value) => normalize(value) === normalizedAccountId)
-    ) {
-      return true;
-    }
-    return [entry.email, entry.username].some(
-      (value) => normalize(value) && normalizedEmails.includes(normalize(value))
-    );
-  });
+  const friend = pickFriend(friends);
 
   if (!friend || friend.id == null || normalize(friend.id) === '') {
     return { unfriended: false };
@@ -2862,23 +2910,37 @@ async function removeFriend(plex, { plexAccountId, emails = [] } = {}) {
   }
 }
 
-// Removes the member's server share, then removes them from the owner's
-// Plex Friends list. A failed unfriend never undoes or fails the revocation:
-// it is reported as `unfriendError` alongside the share result.
+// Removes the member's server share, then removes the same Plex account from
+// the owner's Plex Friends list. The member is matched by `plexAccountId`
+// first, then by `email`; `emails` is accepted for callers but not used,
+// because unfriending a wrong match cannot be undone. A failed unfriend never
+// undoes or fails the revocation: it is reported as `unfriendError` alongside
+// the share result.
 async function revokeUser({ plexAccountId, email, emails }) {
   if (!isConfigured()) {
     return { skipped: true, reason: 'Plex integration disabled' };
   }
 
   const plex = getPlexConfig();
-  const normalizedEmails = [
-    ...new Set([email, ...(Array.isArray(emails) ? emails : [])].map(normalize).filter(Boolean)),
-  ];
+  const identity = { accountId: plexAccountId, email };
 
-  // With no share to remove, the member may still be a friend: unfriend them
+  // The friend to remove: the account of the share we found, or, with no
+  // share, whoever matches the member's identity.
+  const pickFriend = (share) => (friends) =>
+    share
+      ? findFriendForShare(friends, share, [share.id, plex.serverIdentifier])
+      : findByAccountIdThenEmail(friends, identity, {
+          idsOf: friendIds,
+          emailsOf: (friend) => [friend.email, friend.username],
+        });
+
+  // With no share removed, the member may still be a friend: unfriend them
   // and count that as the revocation, or keep the original failure.
-  const unfriendWithoutShare = async (reason) => {
-    const friendResult = await removeFriend(plex, { plexAccountId, emails: normalizedEmails });
+  const unfriendWithoutShare = async (reason, share = null) => {
+    if (!share && !normalize(plexAccountId) && !normalize(email)) {
+      return { success: false, reason };
+    }
+    const friendResult = await removeFriend(plex, pickFriend(share));
     if (friendResult.unfriended) {
       return { success: true, shareId: null, unfriended: true };
     }
@@ -2929,36 +2991,10 @@ async function revokeUser({ plexAccountId, email, emails }) {
   const payload = await response.text();
   const shares = parseSharedServerMembersPayload(payload);
 
-  const normalizedAccountId = plexAccountId ? normalize(plexAccountId) : '';
-
-  // Find the share matching our user
-  let targetShare = null;
-
-  for (const share of shares) {
-    // Check emails
-    if (normalizedEmails.length && share.emails) {
-      for (const shareEmail of share.emails) {
-        if (normalizedEmails.includes(normalize(shareEmail))) {
-          targetShare = share;
-          break;
-        }
-      }
-    }
-
-    // Check IDs
-    if (!targetShare && normalizedAccountId && share.ids) {
-      for (const shareId of share.ids) {
-        if (normalize(shareId) === normalizedAccountId) {
-          targetShare = share;
-          break;
-        }
-      }
-    }
-
-    if (targetShare) {
-      break;
-    }
-  }
+  const targetShare = findByAccountIdThenEmail(shares, identity, {
+    idsOf: (share) => share.ids || [],
+    emailsOf: (share) => share.emails || [],
+  });
 
   if (!targetShare) {
     return unfriendWithoutShare('User not found on Plex server');
@@ -2987,7 +3023,10 @@ async function revokeUser({ plexAccountId, email, emails }) {
   }
 
   if (deleteResponse.status === 404 || deleteResponse.status === 410) {
-    return unfriendWithoutShare('Share not found on Plex server (may already be removed)');
+    return unfriendWithoutShare(
+      'Share not found on Plex server (may already be removed)',
+      targetShare
+    );
   }
 
   if (!deleteResponse.ok) {
@@ -2999,7 +3038,7 @@ async function revokeUser({ plexAccountId, email, emails }) {
     );
   }
 
-  const friendResult = await removeFriend(plex, { plexAccountId, emails: normalizedEmails });
+  const friendResult = await removeFriend(plex, pickFriend(targetShare));
   const result = { success: true, shareId, unfriended: friendResult.unfriended };
   if (friendResult.error) {
     result.unfriendError = friendResult.error;

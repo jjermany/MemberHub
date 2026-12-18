@@ -1957,36 +1957,190 @@ test('revokeUser keeps the revocation when the friends list cannot be read', asy
   assert.match(result.unfriendError, /socket hang up/);
 });
 
-test('revokeUser matches a friend by any of the emails given', async () => {
+const deleteUrls = (calls) =>
+  calls.filter((call) => call.method === 'DELETE').map((call) => call.url);
+
+// Share 77 / friend 4242 is a different person (for example a parent who pays
+// for the member's account); share 55 / friend 9001 is the member.
+const PARENT_SHARE = '<SharedServer id="77" email="parent@example.com" userID="4242" />';
+const PARENT_FRIEND = { id: 4242, uuid: 'uuid-4242', email: 'parent@example.com' };
+
+test('revokeUser prefers the account id over an earlier email match', async () => {
   const { result, calls } = await runRevoke({
-    args: { email: 'billing@example.com', emails: ['plex@example.com', 'billing@example.com'] },
+    args: { plexAccountId: '9001', email: 'parent@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(
+        `<MediaContainer>${PARENT_SHARE}` +
+          '<SharedServer id="55" email="member@example.com" userID="9001" /></MediaContainer>'
+      ),
+      [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([PARENT_FRIEND, MEMBER_FRIEND])),
+      [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
+    },
+  });
+
+  assert.deepEqual(result, { success: true, shareId: '55', unfriended: true });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_SHARE_DELETE_URL, REVOKE_FRIEND_DELETE_URL]);
+});
+
+test('revokeUser ignores the extra emails when matching', async () => {
+  const { result, calls } = await runRevoke({
+    args: { email: 'member@example.com', emails: ['parent@example.com', 'member@example.com'] },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(
+        `<MediaContainer>${PARENT_SHARE}` +
+          '<SharedServer id="55" email="member@example.com" userID="9001" /></MediaContainer>'
+      ),
+      [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([PARENT_FRIEND, MEMBER_FRIEND])),
+      [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
+    },
+  });
+
+  assert.deepEqual(result, { success: true, shareId: '55', unfriended: true });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_SHARE_DELETE_URL, REVOKE_FRIEND_DELETE_URL]);
+});
+
+test('revokeUser ignores the extra emails when there is no share', async () => {
+  const { result, calls } = await runRevoke({
+    args: { email: 'member@example.com', emails: ['parent@example.com'] },
     handlers: {
       [`GET ${REVOKE_SHARES_URL}`]: okText(OTHER_SHARE_XML),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([PARENT_FRIEND])),
+    },
+  });
+
+  assert.deepEqual(result, { success: false, reason: 'User not found on Plex server' });
+  assert.deepEqual(deleteUrls(calls), []);
+});
+
+test('revokeUser unfriends the account of the removed share, not an email match', async () => {
+  const { result, calls } = await runRevoke({
+    args: { email: 'member@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(MEMBER_SHARE_XML),
+      [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
       [`GET ${REVOKE_FRIENDS_URL}`]: okText(
-        friendsPayload([{ id: 9001, email: ' PLEX@example.com ', username: 'plexuser' }])
+        friendsPayload([
+          { id: 4242, email: 'member@example.com' },
+          { id: 9001, uuid: 'uuid-9001', email: 'renamed@example.com' },
+        ])
+      ),
+      [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
+    },
+  });
+
+  assert.deepEqual(result, { success: true, shareId: '55', unfriended: true });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_SHARE_DELETE_URL, REVOKE_FRIEND_DELETE_URL]);
+});
+
+test('revokeUser unfriends the share account when the share DELETE says it is gone', async () => {
+  const { result, calls } = await runRevoke({
+    args: { email: 'member@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(MEMBER_SHARE_XML),
+      [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(404),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(
+        friendsPayload([{ id: 4242, email: 'member@example.com' }, MEMBER_FRIEND])
       ),
       [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
     },
   });
 
   assert.deepEqual(result, { success: true, shareId: null, unfriended: true });
-  assert.equal(
-    calls.some((call) => call.method === 'DELETE' && call.url === REVOKE_FRIEND_DELETE_URL),
-    true
-  );
+  assert.deepEqual(deleteUrls(calls), [REVOKE_SHARE_DELETE_URL, REVOKE_FRIEND_DELETE_URL]);
 });
 
-test('revokeUser matches a share by any of the emails given', async () => {
-  const { result } = await runRevoke({
-    args: { email: 'billing@example.com', emails: ['member@example.com'] },
+test('revokeUser leaves friends alone when none is the removed share account', async () => {
+  const { result, calls } = await runRevoke({
+    args: { plexAccountId: '9001', email: 'member@example.com' },
     handlers: {
       [`GET ${REVOKE_SHARES_URL}`]: okText(MEMBER_SHARE_XML),
       [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
-      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([])),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(
+        friendsPayload([{ id: 4242, email: 'member@example.com' }])
+      ),
     },
   });
 
   assert.deepEqual(result, { success: true, shareId: '55', unfriended: false });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_SHARE_DELETE_URL]);
+});
+
+test('revokeUser matches the friend by the share email when the share has no user id', async () => {
+  const { result, calls } = await runRevoke({
+    args: { email: 'member@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(
+        '<MediaContainer><SharedServer id="55" email="member@example.com" /></MediaContainer>'
+      ),
+      [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([PARENT_FRIEND, MEMBER_FRIEND])),
+      [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
+    },
+  });
+
+  assert.deepEqual(result, { success: true, shareId: '55', unfriended: true });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_SHARE_DELETE_URL, REVOKE_FRIEND_DELETE_URL]);
+});
+
+test('revokeUser prefers the account id when matching a friend without a share', async () => {
+  const { result, calls } = await runRevoke({
+    args: { plexAccountId: '9001', email: 'parent@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(OTHER_SHARE_XML),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([PARENT_FRIEND, MEMBER_FRIEND])),
+      [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
+    },
+  });
+
+  assert.deepEqual(result, { success: true, shareId: null, unfriended: true });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_FRIEND_DELETE_URL]);
+});
+
+test('revokeUser unfriends when the share list is gone', async () => {
+  const { result, calls } = await runRevoke({
+    args: { plexAccountId: '9001', email: 'member@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: status(404),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(friendsPayload([MEMBER_FRIEND])),
+      [`DELETE ${REVOKE_FRIEND_DELETE_URL}`]: status(204),
+    },
+  });
+
+  assert.deepEqual(result, { success: true, shareId: null, unfriended: true });
+  assert.deepEqual(deleteUrls(calls), [REVOKE_FRIEND_DELETE_URL]);
+});
+
+test('revokeUser reports an unreadable friends list as an unfriend error', async () => {
+  const { result } = await runRevoke({
+    args: { plexAccountId: '9001', email: 'member@example.com' },
+    handlers: {
+      [`GET ${REVOKE_SHARES_URL}`]: okText(MEMBER_SHARE_XML),
+      [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
+      [`GET ${REVOKE_FRIENDS_URL}`]: okText(JSON.stringify({ unexpected: true })),
+    },
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.shareId, '55');
+  assert.equal(result.unfriended, false);
+  assert.equal(result.unfriendError, 'Plex returned a friends list Member Hub could not read');
+});
+
+test('revokeUser treats an empty friends list as not a friend', async () => {
+  for (const body of ['[]', JSON.stringify({ MediaContainer: { size: 0 } })]) {
+    const { result } = await runRevoke({
+      args: { plexAccountId: '9001', email: 'member@example.com' },
+      handlers: {
+        [`GET ${REVOKE_SHARES_URL}`]: okText(MEMBER_SHARE_XML),
+        [`DELETE ${REVOKE_SHARE_DELETE_URL}`]: status(200),
+        [`GET ${REVOKE_FRIENDS_URL}`]: okText(body),
+      },
+    });
+
+    assert.deepEqual(result, { success: true, shareId: '55', unfriended: false }, body);
+  }
 });
 
 test('revokeUser reports the unfriend error when no share is found', async () => {

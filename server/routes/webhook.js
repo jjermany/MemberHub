@@ -458,8 +458,10 @@ async function revokeDonorAccess(donor, options = {}) {
   let completed = true;
   let failure = '';
   const latestInvite = getLatestActiveInviteForDonor(donor.id);
-  // The server-side identity may differ from the billing email: try the
-  // linked/invited addresses too, so unlinking cannot dodge revocation.
+  // The server-side identity may differ from the billing email: match on the
+  // linked/invited Plex address first, the billing email only as a fallback.
+  // revokeUser matches the Plex account id, then only this first address as
+  // `email`; it does not try the others in `emails`.
   const identityEmails = [
     donor.plexEmail,
     latestInvite && latestInvite.plexEmail,
