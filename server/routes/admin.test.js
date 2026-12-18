@@ -2644,6 +2644,39 @@ test('library catalog rejects a media server other than Plex', async (t) => {
   assert.equal(listLibraries.length, 0, 'the server is never asked');
 });
 
+test('admin edits a member’s Plex libraries, including hidden grants', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  seedPlexCatalog();
+  const donor = createDonor({ email: 'edit@example.com', name: 'E', status: 'active' });
+
+  const view = await agent.get(`/api/admin/subscribers/${donor.id}/libraries`);
+  assert.equal(view.status, 200);
+  const viewBody = await view.json();
+  assert.equal(viewBody.provider, 'plex');
+  assert.equal(viewBody.canChangeLater, false);
+  assert.equal(viewBody.chosen, false);
+  assert.deepEqual(viewBody.options.map((o) => [o.id, o.selected, o.hidden]), [
+    ['a', true, false],
+    ['b', true, false],
+    ['x', false, true],
+  ]);
+
+  const path = `/api/admin/subscribers/${donor.id}/libraries`;
+  const saved = await putJson(agent, path, csrfToken, { libraryIds: ['a', 'x'] });
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.applied, false);
+  assert.equal(savedBody.chosen, true);
+  assert.match(savedBody.message, /Applies when their invite is created/);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.plex, ['a', 'x']);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.grants.plex, ['x']);
+
+  const empty = await putJson(agent, path, csrfToken, { libraryIds: [] });
+  assert.equal(empty.status, 400);
+});
+
 test('an admin choosing libraries for a waiting member sends their invite', async (t) => {
   resetDatabase();
   const agent = await startServer(t);
