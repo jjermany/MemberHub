@@ -16,7 +16,7 @@ const {
   setDonorAccessExpirationBySubscription,
   setDonorPreexistingAccess,
 } = require('../db');
-const plexService = require('../services/media-server');
+const plexService = require('../services/plex');
 const memberLibraries = require('../services/member-libraries');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
@@ -759,8 +759,6 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
     return;
   }
 
-  const providerId = plexService.getProviderId();
-
   if (requiresPlexRelink(donor)) {
     logger.info('Proceeding with automatic invite despite Plex email mismatch', {
       donorId: donor.id,
@@ -948,7 +946,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
                 email: plexInviteEmail,
                 friendlyName: donor.name || undefined,
                 invitedId: donor.plexAccountId || undefined,
-                ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
+                ...(await memberLibraries.inviteLibraryFields(donor)),
               });
 
               recreatedInvite = updateInvitePlexDetails(invite.id, {
@@ -1073,7 +1071,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
 
   // Checked only now, after the server lookups above: members who already
   // have access (or an invite) are never held back.
-  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
+  if (await memberLibraries.waitsForLibraryChoice(donor)) {
     // The invite is created when the member saves their library picks.
     logger.info('Skipping automatic invite: member has not chosen libraries yet', {
       donorId: donor.id,
@@ -1098,7 +1096,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       email: plexInviteEmail,
       friendlyName: donor.name || undefined,
       invitedId: donor.plexAccountId || undefined,
-      ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
+      ...(await memberLibraries.inviteLibraryFields(donor)),
     });
 
     const inviteRecord = createInviteRecord({

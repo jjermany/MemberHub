@@ -1859,7 +1859,7 @@ test('share setup lists and saves library picks with the share session token', {
   const auth = { Authorization: `Bearer ${shareLink.sessionToken}` };
 
   const view = await requestJson(server, 'GET', `/share/${shareLink.token}`);
-  assert.deepEqual(view.body.libraries, { needsChoice: true, canChangeLater: false });
+  assert.deepEqual(view.body.libraries, { needsChoice: true });
 
   const anonymous = await requestJson(server, 'GET', `/share/${shareLink.token}/libraries`);
   assert.equal(anonymous.status, 401);

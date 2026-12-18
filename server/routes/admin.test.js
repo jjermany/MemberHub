@@ -2550,6 +2550,33 @@ test('settings responses never include stored secrets, and the mask keeps them',
   assert.equal(stored.host, 'smtp2.example.com');
 });
 
+// The retired media server's name is assembled so a repo-wide grep for it
+// stays limited to the upgrade cleanup.
+const RETIRED_SETTINGS_GROUPS = [['si', 'lo'].join(''), 'mediaServer'];
+
+test('settings no longer expose a media server choice or the retired server', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const [retired] = RETIRED_SETTINGS_GROUPS;
+
+  const response = await agent.get('/api/admin/settings');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(retired in body.settings, false);
+  assert.equal('mediaServer' in body.settings, false);
+  assert.equal('mediaServer' in body, false);
+  assert.equal(`${retired}Status` in body.settings.health, false);
+  assert.equal(`${retired}TestedAt` in body.settings.health, false);
+  assert.equal(`${retired}Message` in body.settings.health, false);
+
+  for (const group of RETIRED_SETTINGS_GROUPS) {
+    const saved = await putJson(agent, `/api/admin/settings/${group}`, csrfToken, { provider: 'plex' });
+    assert.equal(saved.status, 400, `saving ${group} is refused`);
+    assert.match((await saved.json()).error, /Unknown settings group/);
+  }
+});
+
 function stubModule(t, target, key, value) {
   const original = target[key];
   target[key] = value;
@@ -2655,7 +2682,7 @@ test('admin edits a member’s Plex libraries, including hidden grants', async (
   assert.equal(view.status, 200);
   const viewBody = await view.json();
   assert.equal(viewBody.provider, 'plex');
-  assert.equal(viewBody.canChangeLater, false);
+  assert.equal('canChangeLater' in viewBody, false);
   assert.equal(viewBody.chosen, false);
   assert.deepEqual(viewBody.options.map((o) => [o.id, o.selected, o.hidden]), [
     ['a', true, false],

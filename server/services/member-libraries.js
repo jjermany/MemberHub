@@ -19,7 +19,7 @@
  * own default", which is what invites did before this feature.
  */
 
-const mediaServer = require('./media-server');
+const plex = require('./plex');
 const settingsStore = require('../state/settings');
 const logger = require('../utils/logger');
 const {
@@ -31,9 +31,13 @@ const {
 const AVAILABLE = 'available';
 const HIDDEN = 'hidden';
 
+// The settings group holding the catalog, and the key the donor row's
+// selection JSON stores picks, grants and choice times under.
+const SERVER = 'plex';
+
 // The old "libraries shared with new subscribers" setting, read only to build
 // the first catalog.
-const LEGACY_DEFAULT_KEYS = { plex: 'librarySectionIds' };
+const LEGACY_DEFAULT_KEY = 'librarySectionIds';
 
 function badRequest(message) {
   const err = new Error(message);
@@ -59,18 +63,17 @@ function parseCatalog(raw) {
   }
 }
 
-function getCatalog(providerId) {
-  if (!LEGACY_DEFAULT_KEYS[providerId]) return [];
-  return parseCatalog(settingsStore.getGroup(providerId).libraryCatalog);
+function getCatalog() {
+  return parseCatalog(settingsStore.getGroup(SERVER).libraryCatalog);
 }
 
-function saveCatalog(providerId, catalog) {
-  settingsStore.updateGroup(providerId, { libraryCatalog: JSON.stringify(catalog) });
+function saveCatalog(catalog) {
+  settingsStore.updateGroup(SERVER, { libraryCatalog: JSON.stringify(catalog) });
   return catalog;
 }
 
-function legacyDefaultIds(providerId) {
-  const raw = settingsStore.getGroup(providerId)[LEGACY_DEFAULT_KEYS[providerId]];
+function legacyDefaultIds() {
+  const raw = settingsStore.getGroup(SERVER)[LEGACY_DEFAULT_KEY];
   return String(raw || '')
     .split(',')
     .map((id) => id.trim())
@@ -83,13 +86,9 @@ function legacyDefaultIds(providerId) {
  * are dropped. The very first build marks the old default selection (or
  * everything, if that was empty) available.
  */
-async function refreshCatalog(providerId) {
-  const provider = mediaServer.getProviderById(providerId);
-  if (!provider || typeof provider.listLibraries !== 'function') {
-    throw new Error(`Unknown media server: ${providerId}`);
-  }
-  const live = await provider.listLibraries();
-  const existing = getCatalog(providerId);
+async function refreshCatalog() {
+  const live = await plex.listLibraries();
+  const existing = getCatalog();
   if (!Array.isArray(live) || live.length === 0) {
     // An empty answer is more likely a hiccup than a server with no
     // libraries; keep the admin's visibility choices.
@@ -101,7 +100,7 @@ async function refreshCatalog(providerId) {
   if (existing.length === 0) {
     legacy = Array.isArray(live.legacyDefaultIds)
       ? live.legacyDefaultIds.map(String)
-      : legacyDefaultIds(providerId);
+      : legacyDefaultIds();
   }
   const catalog = live
     .filter((lib) => lib && lib.id !== undefined && lib.id !== null)
@@ -122,41 +121,41 @@ async function refreshCatalog(providerId) {
         visibility,
       };
     });
-  return saveCatalog(providerId, catalog);
+  return saveCatalog(catalog);
 }
 
 // When the server cannot be reached, member pages would otherwise wait on it
 // for every request; a failed build is retried after a minute.
 const FAILURE_RETRY_MS = 60 * 1000;
-const lastFailureAt = {};
+let lastFailureAt = 0;
 
 /** The saved catalog, built from the server if there is none yet. Never throws. */
-async function ensureCatalog(providerId) {
-  const saved = getCatalog(providerId);
+async function ensureCatalog() {
+  const saved = getCatalog();
   if (saved.length) return saved;
-  if (lastFailureAt[providerId] && Date.now() - lastFailureAt[providerId] < FAILURE_RETRY_MS) {
+  if (lastFailureAt && Date.now() - lastFailureAt < FAILURE_RETRY_MS) {
     return [];
   }
   try {
-    const catalog = await refreshCatalog(providerId);
-    delete lastFailureAt[providerId];
+    const catalog = await refreshCatalog();
+    lastFailureAt = 0;
     return catalog;
   } catch (err) {
-    lastFailureAt[providerId] = Date.now();
+    lastFailureAt = Date.now();
     logger.warn('Could not load media server libraries; invites use the server default', {
-      provider: providerId,
+      provider: SERVER,
       error: err && err.message,
     });
     return [];
   }
 }
 
-function setVisibility(providerId, visibility = {}) {
-  const catalog = getCatalog(providerId).map((lib) => {
+function setVisibility(visibility = {}) {
+  const catalog = getCatalog().map((lib) => {
     const next = visibility[lib.id];
     return next === AVAILABLE || next === HIDDEN ? { ...lib, visibility: next } : lib;
   });
-  return saveCatalog(providerId, catalog);
+  return saveCatalog(catalog);
 }
 
 function selectionOf(donor) {
@@ -164,20 +163,20 @@ function selectionOf(donor) {
   return selection && typeof selection === 'object' ? selection : {};
 }
 
-function hasChosen(donor, providerId) {
+function hasChosen(donor) {
   const selection = selectionOf(donor);
   return Boolean(
-    selection.chosenAt && selection.chosenAt[providerId] && Array.isArray(selection[providerId])
+    selection.chosenAt && selection.chosenAt[SERVER] && Array.isArray(selection[SERVER])
   );
 }
 
-function picksOf(donor, providerId) {
-  return hasChosen(donor, providerId) ? selectionOf(donor)[providerId].map(String) : null;
+function picksOf(donor) {
+  return hasChosen(donor) ? selectionOf(donor)[SERVER].map(String) : null;
 }
 
-function grantsOf(donor, providerId) {
+function grantsOf(donor) {
   const grants = selectionOf(donor).grants;
-  return new Set(grants && Array.isArray(grants[providerId]) ? grants[providerId].map(String) : []);
+  return new Set(grants && Array.isArray(grants[SERVER]) ? grants[SERVER].map(String) : []);
 }
 
 /**
@@ -185,8 +184,8 @@ function grantsOf(donor, providerId) {
  * nothing chosen for this server, no access from before Member Hub, and no
  * invite on record.
  */
-function needsLibraryChoice(donor, providerId) {
-  if (!donor || hasChosen(donor, providerId) || donor.hadPreexistingAccess) {
+function needsLibraryChoice(donor) {
+  if (!donor || hasChosen(donor) || donor.hadPreexistingAccess) {
     return false;
   }
   return listInvitesForDonor(donor.id).length === 0;
@@ -197,9 +196,9 @@ function needsLibraryChoice(donor, providerId) {
  * choose from: with no catalog (server unreachable, nothing available) the
  * invite proceeds with the server default instead of waiting forever.
  */
-async function waitsForLibraryChoice(donor, providerId) {
-  if (!needsLibraryChoice(donor, providerId)) return false;
-  const catalog = await ensureCatalog(providerId);
+async function waitsForLibraryChoice(donor) {
+  if (!needsLibraryChoice(donor)) return false;
+  const catalog = await ensureCatalog();
   return catalog.some((lib) => lib.visibility === AVAILABLE);
 }
 
@@ -207,31 +206,31 @@ async function waitsForLibraryChoice(donor, providerId) {
  * The library fields for a createInvite call. Empty when the server default
  * applies.
  */
-async function inviteLibraryFields(donor, providerId) {
-  const libs = await resolveMemberLibraries(donor, providerId);
+async function inviteLibraryFields(donor) {
+  const libs = await resolveMemberLibraries(donor);
   if (!libs) return {};
   return { librarySectionIds: libs };
 }
 
-async function resolveMemberLibraries(donor, providerId) {
-  const catalog = await ensureCatalog(providerId);
+async function resolveMemberLibraries(donor) {
+  const catalog = await ensureCatalog();
   if (!catalog.length) return undefined;
   const inCatalog = new Set(catalog.map((lib) => lib.id));
   const defaults = catalog.filter((lib) => lib.visibility === AVAILABLE).map((lib) => lib.id);
 
   // Saved picks are always allowed (a library hidden after it was picked
   // stays the member's); only deleted libraries are dropped.
-  const picks = (picksOf(donor, providerId) || []).filter((id) => inCatalog.has(id));
+  const picks = (picksOf(donor) || []).filter((id) => inCatalog.has(id));
   if (picks.length) return picks;
   return defaults.length ? defaults : undefined;
 }
 
 /** The libraries a member (or, with includeHidden, the admin) can choose from. */
-async function getMemberLibraryOptions(donor, providerId, { includeHidden = false } = {}) {
-  const catalog = await ensureCatalog(providerId);
-  const picks = picksOf(donor, providerId);
+async function getMemberLibraryOptions(donor, { includeHidden = false } = {}) {
+  const catalog = await ensureCatalog();
+  const picks = picksOf(donor);
   const picked = new Set(picks || []);
-  const grants = grantsOf(donor, providerId);
+  const grants = grantsOf(donor);
   return catalog
     .filter(
       (lib) =>
@@ -248,12 +247,13 @@ async function getMemberLibraryOptions(donor, providerId, { includeHidden = fals
 }
 
 /**
- * Saves a member's picks for one server. Members may pick available
- * libraries, admin grants and anything they already had; the admin may pick
- * hidden libraries too, which records them as grants. Throws a 400 error for an empty or disallowed selection.
+ * Saves a member's picks. Members may pick available libraries, admin grants
+ * and anything they already had; the admin may pick hidden libraries too,
+ * which records them as grants. Throws a 400 error for an empty or disallowed
+ * selection.
  */
-function saveMemberPicks(donor, providerId, ids, { byAdmin = false, chosenAt } = {}) {
-  const catalog = getCatalog(providerId);
+function saveMemberPicks(donor, ids, { byAdmin = false, chosenAt } = {}) {
+  const catalog = getCatalog();
   if (!catalog.length) {
     throw badRequest('Libraries are not available yet. Try again in a moment.');
   }
@@ -264,8 +264,8 @@ function saveMemberPicks(donor, providerId, ids, { byAdmin = false, chosenAt } =
   }
 
   const selection = selectionOf(donor);
-  const previous = new Set(picksOf(donor, providerId) || []);
-  const grants = grantsOf(donor, providerId);
+  const previous = new Set(picksOf(donor) || []);
+  const grants = grantsOf(donor);
   clean.forEach((id) => {
     const lib = byId.get(id);
     if (!lib) {
@@ -281,16 +281,16 @@ function saveMemberPicks(donor, providerId, ids, { byAdmin = false, chosenAt } =
     : [...grants];
   return setDonorLibrarySelection(donor.id, {
     ...selection,
-    [providerId]: clean,
-    grants: { ...(selection.grants || {}), [providerId]: nextGrants },
-    chosenAt: { ...(selection.chosenAt || {}), [providerId]: chosenAt || new Date().toISOString() },
+    [SERVER]: clean,
+    grants: { ...(selection.grants || {}), [SERVER]: nextGrants },
+    chosenAt: { ...(selection.chosenAt || {}), [SERVER]: chosenAt || new Date().toISOString() },
   });
 }
 
-function countMembersByLibrary(providerId) {
+function countMembersByLibrary() {
   const counts = {};
   listDonorLibrarySelections().forEach((row) => {
-    (picksOf(row, providerId) || []).forEach((id) => {
+    (picksOf(row) || []).forEach((id) => {
       counts[id] = (counts[id] || 0) + 1;
     });
   });
@@ -313,6 +313,6 @@ module.exports = {
   getMemberLibraryOptions,
   saveMemberPicks,
   _resetCatalogFailures: () => {
-    Object.keys(lastFailureAt).forEach((key) => delete lastFailureAt[key]);
+    lastFailureAt = 0;
   },
 };

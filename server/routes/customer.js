@@ -77,7 +77,7 @@ const {
 } = require('../utils/paypal');
 const config = require('../config');
 const plexOAuth = require('../services/plex-oauth');
-const plexService = require('../services/media-server');
+const plexService = require('../services/plex');
 const memberLibraries = require('../services/member-libraries');
 const memberInvites = require('../services/member-invites');
 const {
@@ -574,7 +574,6 @@ function buildDashboardResponse({
   } catch (err) {
     appSettings = {};
   }
-  const mediaServer = plexService.getProviderInfo();
   const overseerrUrlRaw =
     appSettings && appSettings.overseerrBaseUrl
       ? String(appSettings.overseerrBaseUrl).trim()
@@ -665,7 +664,6 @@ function buildDashboardResponse({
         ? nextInviteAvailableAt
         : null,
     announcement: sanitizeAnnouncement(announcementSettings),
-    mediaServer,
     libraries: donor && donor.id ? memberInvites.getLibrarySummarySync(donor) : null,
     integrations: {
       overseerr: {
@@ -764,8 +762,7 @@ async function ensureCourtesyPlexAccess(donor) {
   if (!plexEmail) {
     return null;
   }
-  const providerId = plexService.getProviderId();
-  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
+  if (await memberLibraries.waitsForLibraryChoice(donor)) {
     // Created when the member saves their library picks.
     return null;
   }
@@ -773,7 +770,7 @@ async function ensureCourtesyPlexAccess(donor) {
     email: plexEmail,
     friendlyName: donor.name || undefined,
     invitedId: donor.plexAccountId || undefined,
-    ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
+    ...(await memberLibraries.inviteLibraryFields(donor)),
   });
   const invite = createInviteRecord({
     donorId: donor.id,
@@ -2608,7 +2605,7 @@ router.post(
     }
 
     if (
-      (await memberLibraries.waitsForLibraryChoice(donor, plexService.getProviderId())) &&
+      (await memberLibraries.waitsForLibraryChoice(donor)) &&
       !(await memberInvites.isOnServer(donor))
     ) {
       return res.status(409).json({
@@ -2723,10 +2720,7 @@ router.post(
               email: trialPlexInviteEmail,
               friendlyName: trialDonor.name || undefined,
               invitedId: trialDonor.plexAccountId || undefined,
-              ...(await memberLibraries.inviteLibraryFields(
-                trialDonor,
-                plexService.getProviderId()
-              )),
+              ...(await memberLibraries.inviteLibraryFields(trialDonor)),
             });
 
             const inviteRecord = createInviteRecord({

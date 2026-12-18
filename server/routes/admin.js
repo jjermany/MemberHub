@@ -42,10 +42,9 @@ const {
 const { requireAdmin } = require('../middleware/auth');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
-const plexService = require('../services/media-server');
+const plexService = require('../services/plex');
 const memberLibraries = require('../services/member-libraries');
 const memberInvites = require('../services/member-invites');
-const plexProvider = require('../services/plex');
 const adminNotifications = require('../services/admin-notifications');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
 const logger = require('../utils/logger');
@@ -397,7 +396,7 @@ async function createTrialExtensionInvite(donor) {
       email: inviteEmail,
       friendlyName: donor.name || donor.email || inviteEmail,
       invitedId: donor.plexAccountId || undefined,
-      ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
+      ...(await memberLibraries.inviteLibraryFields(donor)),
     });
     const inviteRecord = createInviteRecord({
       donorId: donor.id,
@@ -1183,7 +1182,6 @@ router.get(
         configured: plexContext.configured,
         error: plexContext.error,
       },
-      mediaServer: plexService.getProviderInfo(),
       events,
       settings,
       shareLinks,
@@ -1336,7 +1334,6 @@ router.patch(
       previousCourtesyAccess: wasCourtesy,
     });
 
-    const serverLabel = settingsStore.getMediaServerInfo().label || 'Plex';
     let message;
     let emailWarning = '';
 
@@ -1393,9 +1390,9 @@ router.patch(
                 year: 'numeric',
               })}, when their paid time runs out`
             : `in ${COURTESY_REMOVAL_GRACE_HOURS} hours`;
-        message = `Courtesy access removed. They have no paid access, so their ${serverLabel} access ends ${endsIn}.`;
+        message = `Courtesy access removed. They have no paid access, so their Plex access ends ${endsIn}.`;
       } else {
-        message = `Courtesy access removed. Their ${serverLabel} access is unchanged.`;
+        message = 'Courtesy access removed. Their Plex access is unchanged.';
       }
     }
 
@@ -1934,7 +1931,6 @@ router.get(
     const settings = settingsStore.maskSettings(settingsStore.getSettings());
     res.json({
       settings,
-      mediaServer: plexService.getProviderInfo(),
       csrfToken: res.locals.csrfToken,
     });
   })
@@ -2026,7 +2022,7 @@ router.post(
           settingsStore.getGroup(group),
           testedConfig
         );
-        result = await plexProvider.verifyConnection(testedConfig);
+        result = await plexService.verifyConnection(testedConfig);
       }
 
       logger.info(`Verified ${group} settings`);
@@ -2316,13 +2312,12 @@ router.post(
 
 // Plex is the only media server; the provider parameter is kept for the
 // browser and anything else is rejected.
-function parseLibraryProvider(value) {
-  const id = String(value || '').trim().toLowerCase();
-  return id === 'plex' ? id : null;
+function isPlexProvider(value) {
+  return String(value || '').trim().toLowerCase() === 'plex';
 }
 
-function catalogWithCounts(providerId, catalog) {
-  const counts = memberLibraries.countMembersByLibrary(providerId);
+function catalogWithCounts(catalog) {
+  const counts = memberLibraries.countMembersByLibrary();
   return catalog.map((lib) => ({ ...lib, members: counts[lib.id] || 0 }));
 }
 
@@ -2332,21 +2327,20 @@ router.get(
   '/media-server/libraries',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const providerId = parseLibraryProvider(req.query.provider || plexService.getProviderId());
-    if (!providerId) {
+    if (!isPlexProvider(req.query.provider || 'plex')) {
       return res.status(400).json({ error: 'Unknown media server.', csrfToken: res.locals.csrfToken });
     }
     let catalog;
     let warning = null;
     try {
-      catalog = await memberLibraries.refreshCatalog(providerId);
+      catalog = await memberLibraries.refreshCatalog();
     } catch (err) {
-      catalog = memberLibraries.getCatalog(providerId);
+      catalog = memberLibraries.getCatalog();
       warning = `Could not load libraries from the server: ${(err && err.message) || 'unknown error'}`;
     }
     return res.json({
-      provider: providerId,
-      catalog: catalogWithCounts(providerId, catalog),
+      provider: 'plex',
+      catalog: catalogWithCounts(catalog),
       warning,
       csrfToken: res.locals.csrfToken,
     });
@@ -2361,12 +2355,11 @@ router.put(
     if (!body.provider || !body.visibility || typeof body.visibility !== 'object') {
       return res.status(400).json({ error: 'Send a provider and visibility map.', csrfToken: res.locals.csrfToken });
     }
-    const providerId = parseLibraryProvider(body.provider);
-    if (!providerId) {
+    if (!isPlexProvider(body.provider)) {
       return res.status(400).json({ error: 'Unknown media server.', csrfToken: res.locals.csrfToken });
     }
-    const catalog = memberLibraries.setVisibility(providerId, body.visibility);
-    const counts = memberLibraries.countMembersByLibrary(providerId);
+    const catalog = memberLibraries.setVisibility(body.visibility);
+    const counts = memberLibraries.countMembersByLibrary();
     // Hiding a library never takes it from members who already picked it.
     const stillHeldBy = {};
     catalog.forEach((lib) => {
@@ -2374,10 +2367,10 @@ router.put(
         stillHeldBy[lib.id] = counts[lib.id];
       }
     });
-    logEvent('media_server.libraries.visibility', { provider: providerId, visibility: body.visibility });
+    logEvent('media_server.libraries.visibility', { provider: 'plex', visibility: body.visibility });
     return res.json({
-      provider: providerId,
-      catalog: catalogWithCounts(providerId, catalog),
+      provider: 'plex',
+      catalog: catalogWithCounts(catalog),
       stillHeldBy,
       csrfToken: res.locals.csrfToken,
     });
@@ -2392,12 +2385,10 @@ router.get(
     if (!donor) {
       return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
     }
-    const providerId = plexService.getProviderId();
     return res.json({
-      provider: providerId,
-      canChangeLater: false,
-      chosen: memberLibraries.hasChosen(donor, providerId),
-      options: await memberLibraries.getMemberLibraryOptions(donor, providerId, { includeHidden: true }),
+      provider: 'plex',
+      chosen: memberLibraries.hasChosen(donor),
+      options: await memberLibraries.getMemberLibraryOptions(donor, { includeHidden: true }),
       csrfToken: res.locals.csrfToken,
     });
   })
@@ -2411,13 +2402,12 @@ router.put(
     if (!donor) {
       return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
     }
-    const providerId = plexService.getProviderId();
     // A member held back until they chose gets their invite once the admin
     // chooses for them.
-    const wasWaiting = memberLibraries.needsLibraryChoice(donor, providerId);
+    const wasWaiting = memberLibraries.needsLibraryChoice(donor);
     let saved;
     try {
-      saved = memberLibraries.saveMemberPicks(donor, providerId, req.body && req.body.libraryIds, {
+      saved = memberLibraries.saveMemberPicks(donor, req.body && req.body.libraryIds, {
         byAdmin: true,
       });
     } catch (err) {
@@ -2426,7 +2416,7 @@ router.put(
       }
       throw err;
     }
-    logEvent('donor.libraries.updated', { donorId: donor.id, provider: providerId, by: 'admin' });
+    logEvent('donor.libraries.updated', { donorId: donor.id, provider: 'plex', by: 'admin' });
 
     let invited = false;
     let message = 'Saved. Applies when their invite is created.';
@@ -2442,7 +2432,7 @@ router.put(
       invited,
       message,
       chosen: true,
-      options: await memberLibraries.getMemberLibraryOptions(saved, providerId, { includeHidden: true }),
+      options: await memberLibraries.getMemberLibraryOptions(saved, { includeHidden: true }),
       csrfToken: res.locals.csrfToken,
     });
   })
@@ -2462,13 +2452,13 @@ router.post(
       return res.status(400).json({ error: 'Subscriber is missing email' });
     }
 
-    const serverLabel = plexService.getProviderInfo().label;
     // Plex emails its own accept link.
-    const alreadyPendingMessage = `A ${serverLabel} invite is already pending for this user. ${serverLabel} will send them an email with the accept link.`;
+    const alreadyPendingMessage =
+      'A Plex invite is already pending for this user. Plex will send them an email with the accept link.';
 
     if (!plexService.isConfigured()) {
       return res.status(400).json({
-        error: `Configure ${serverLabel} settings before sending invites.`,
+        error: 'Configure Plex settings before sending invites.',
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2476,7 +2466,7 @@ router.post(
     const normalizedStatus = normalizeValue(donor.status || '');
     if (!hasAccessEntitlement(donor)) {
       return res.status(403).json({
-        error: `Only subscribers with paid, trial, or courtesy access can receive ${serverLabel} invites (current status: ${normalizedStatus || 'unknown'}).`,
+        error: `Only subscribers with paid, trial, or courtesy access can receive Plex invites (current status: ${normalizedStatus || 'unknown'}).`,
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2488,7 +2478,7 @@ router.post(
 
     if (annotatedForCheck.plexShared) {
       return res.status(400).json({
-        error: `User already has ${serverLabel} access.`,
+        error: 'User already has Plex access.',
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2518,7 +2508,7 @@ router.post(
         email: donor.email,
         friendlyName: donor.name || donor.email,
         invitedId: donor.plexAccountId || undefined,
-        ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
+        ...(await memberLibraries.inviteLibraryFields(donor)),
       });
     } catch (err) {
       logger.error('Failed to create Plex invite for donor', {
@@ -2551,7 +2541,7 @@ router.post(
         ...inviteEmailDiagnostics,
       });
       return res.status(502).json({
-        error: err && err.message ? `${serverLabel} invite failed: ${err.message}` : `Failed to create ${serverLabel} invite`,
+        error: err && err.message ? `Plex invite failed: ${err.message}` : 'Failed to create Plex invite',
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2592,7 +2582,7 @@ router.post(
     res.json({
       invite: inviteRecord,
       donor: annotatedDonor,
-      message: `${serverLabel} invite created for ${donor.email}.`,
+      message: `Plex invite created for ${donor.email}.`,
       plex: {
         configured: refreshedPlexContext.configured,
         error: refreshedPlexContext.error,

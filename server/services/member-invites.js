@@ -11,7 +11,7 @@
  * same code those paths use once they have.
  */
 
-const mediaServer = require('./media-server');
+const plexService = require('./plex');
 const memberLibraries = require('./member-libraries');
 const logger = require('../utils/logger');
 const { getDonorById, listInvitesForDonor } = require('../db');
@@ -24,11 +24,11 @@ function hasServerAccessOrInvite(donor) {
   return Boolean(donor.hadPreexistingAccess) || listInvitesForDonor(donor.id).length > 0;
 }
 
-/** True when the active server already has a share or account for the member. */
+/** True when the Plex server already shares libraries with the member. */
 async function isOnServer(donor) {
   try {
-    const result = await mediaServer.getCurrentPlexShares();
-    return Boolean(result && result.success && mediaServer.checkDonorHasPlexShare(donor, result.shares));
+    const result = await plexService.getCurrentPlexShares();
+    return Boolean(result && result.success && plexService.checkDonorHasPlexShare(donor, result.shares));
   } catch (err) {
     return false;
   }
@@ -63,31 +63,25 @@ async function inviteMemberIfReady(donor) {
   }
 }
 
-/** The member's library view: { provider, canChangeLater, needsChoice, locked, options }. */
+/** The member's library view: { provider, needsChoice, locked, chosen, options }. */
 async function getLibraryView(donorInput) {
-  const providerId = mediaServer.getProviderId();
   const donor = getDonorById(donorInput.id) || donorInput;
-  const options = await memberLibraries.getMemberLibraryOptions(donor, providerId);
+  const options = await memberLibraries.getMemberLibraryOptions(donor);
   return {
-    provider: providerId,
-    canChangeLater: false,
-    needsChoice: await memberLibraries.waitsForLibraryChoice(donor, providerId),
+    provider: 'plex',
+    needsChoice: await memberLibraries.waitsForLibraryChoice(donor),
     locked: hasServerAccessOrInvite(donor),
-    chosen: memberLibraries.hasChosen(donor, providerId),
+    chosen: memberLibraries.hasChosen(donor),
     options,
   };
 }
 
 /** The small summary embedded in dashboard and share responses. */
 async function getLibrarySummary(donor) {
-  const providerId = mediaServer.getProviderId();
   try {
-    return {
-      needsChoice: await memberLibraries.waitsForLibraryChoice(donor, providerId),
-      canChangeLater: false,
-    };
+    return { needsChoice: await memberLibraries.waitsForLibraryChoice(donor) };
   } catch (err) {
-    return { needsChoice: false, canChangeLater: false };
+    return { needsChoice: false };
   }
 }
 
@@ -97,11 +91,10 @@ async function getLibrarySummary(donor) {
  * is being held back always has one to choose from by the time this runs.
  */
 function getLibrarySummarySync(donor) {
-  const providerId = mediaServer.getProviderId();
   const needsChoice =
-    memberLibraries.needsLibraryChoice(donor, providerId) &&
-    memberLibraries.getCatalog(providerId).some((lib) => lib.visibility === memberLibraries.AVAILABLE);
-  return { needsChoice, canChangeLater: false };
+    memberLibraries.needsLibraryChoice(donor) &&
+    memberLibraries.getCatalog().some((lib) => lib.visibility === memberLibraries.AVAILABLE);
+  return { needsChoice };
 }
 
 /**
@@ -110,7 +103,6 @@ function getLibrarySummarySync(donor) {
  * member has an invite or access.
  */
 async function updateMemberLibraries(donorInput, libraryIds) {
-  const providerId = mediaServer.getProviderId();
   const donor = getDonorById(donorInput.id) || donorInput;
 
   if (hasServerAccessOrInvite(donor)) {
@@ -119,7 +111,7 @@ async function updateMemberLibraries(donorInput, libraryIds) {
 
   let saved;
   try {
-    saved = memberLibraries.saveMemberPicks(donor, providerId, libraryIds);
+    saved = memberLibraries.saveMemberPicks(donor, libraryIds);
   } catch (err) {
     if (err.statusCode === 400) return { status: 400, body: { error: err.message } };
     throw err;
@@ -134,7 +126,7 @@ async function updateMemberLibraries(donorInput, libraryIds) {
     message = 'Saved, but your invite could not be created just now. Contact us if it does not arrive.';
   }
 
-  const options = await memberLibraries.getMemberLibraryOptions(saved, providerId);
+  const options = await memberLibraries.getMemberLibraryOptions(saved);
   return { status: 200, body: { options, applied: false, invited, message } };
 }
 

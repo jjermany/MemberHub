@@ -168,9 +168,6 @@ function rejectUnavailableShareLink(shareLink, res) {
   return true;
 }
 
-
-const mediaServer = require('../services/media-server');
-
 function hasPlexLink(donor) {
   return Boolean(donor && donor.plexAccountId);
 }
@@ -348,7 +345,6 @@ function buildShareResponse({
 
   return {
     warning: getDonorRelayWarning(donor),
-    mediaServer: mediaServer.getProviderInfo(),
     donor: donor
       ? {
           id: donor.id,

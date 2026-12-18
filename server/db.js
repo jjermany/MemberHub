@@ -1125,12 +1125,6 @@ const statements = {
          email_sent_at = CASE WHEN @markSent = 1 THEN CURRENT_TIMESTAMP ELSE email_sent_at END
      WHERE id = @id`
   ),
-  updateInviteLink: db.prepare(
-    `UPDATE invites
-     SET plex_invite_url = @inviteUrl,
-         expires_at = @expiresAt
-     WHERE id = @id`
-  ),
   updateInviteEmailSent: db.prepare(
     `UPDATE invites
      SET email_sent_at = CURRENT_TIMESTAMP
@@ -1975,15 +1969,6 @@ function recordInviteDelivery(
     deliveredBy,
     error: error || null,
     markSent: markSent ? 1 : 0,
-  });
-  return mapInvite(statements.getInviteById.get(inviteId));
-}
-
-function updateInviteLink(inviteId, { inviteUrl, expiresAt = null } = {}) {
-  statements.updateInviteLink.run({
-    id: inviteId,
-    inviteUrl,
-    expiresAt: expiresAt || null,
   });
   return mapInvite(statements.getInviteById.get(inviteId));
 }
@@ -3033,7 +3018,6 @@ module.exports = {
   createInvite,
   markInviteEmailSent,
   recordInviteDelivery,
-  updateInviteLink,
   revokeInvite,
   getInviteById,
   markPlexRevoked,

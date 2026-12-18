@@ -1409,12 +1409,12 @@ test('member library options hide ids the member may not pick and validate saves
   await withTestServer(async (client) => {
     await signedInMember(client);
     const session = await (await client.get('/customer/session')).json();
-    assert.deepEqual(session.libraries, { needsChoice: true, canChangeLater: false });
+    assert.deepEqual(session.libraries, { needsChoice: true });
     const listed = await client.get('/customer/libraries');
     assert.equal(listed.status, 200);
     const body = await listed.json();
     assert.equal(body.provider, 'plex');
-    assert.equal(body.canChangeLater, false);
+    assert.equal('canChangeLater' in body, false);
     assert.equal(body.needsChoice, true);
     assert.deepEqual(body.options.map((o) => [o.title, o.selected]), [['Movies', true], ['TV Shows', true]]);
 

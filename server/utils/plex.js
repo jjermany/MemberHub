@@ -1,4 +1,4 @@
-const plexService = require('../services/media-server');
+const plexService = require('../services/plex');
 const logger = require('./logger');
 const { isInviteStale } = require('./invite-stale');
 const { hasAccessEntitlement } = require('./donor-entitlements');
@@ -230,20 +230,16 @@ function annotateDonorWithPlex(donor, context) {
   };
 }
 
-/**
- * Loads users, shares and pending invites into a lookup index. `provider`
- * defaults to the active media server; pass a provider module to inspect a
- * specific one.
- */
-async function loadPlexContext({ logContext, provider = plexService } = {}) {
-  if (!provider.isConfigured()) {
+/** Loads Plex users, shares and pending invites into a lookup index. */
+async function loadPlexContext({ logContext } = {}) {
+  if (!plexService.isConfigured()) {
     return { configured: false, users: [], index: [], error: null };
   }
 
   const contextSuffix = logContext ? ` for ${logContext}` : '';
 
   try {
-    const users = await provider.listUsers();
+    const users = await plexService.listUsers();
     const normalizedUsers = Array.isArray(users)
       ? users
       : users && typeof users === 'object'
@@ -255,7 +251,7 @@ async function loadPlexContext({ logContext, provider = plexService } = {}) {
     try {
       // Use getCurrentPlexShares instead of listSharedServerMembers
       // This ensures UI and sync use the same data source
-      const sharesResult = await provider.getCurrentPlexShares();
+      const sharesResult = await plexService.getCurrentPlexShares();
       if (sharesResult.success && Array.isArray(sharesResult.shares)) {
         sharedMembers = sharesResult.shares;
       } else {

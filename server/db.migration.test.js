@@ -322,14 +322,3 @@ test('recordInviteDelivery records who sent the invite', (t) => {
   assert.equal(out.failed.emailDeliveryError, 'SMTP down');
   assert.equal(out.failed.emailSentAt, null);
 });
-
-test('updateInviteLink replaces the link and expiry', (t) => {
-  const out = runInFreshDb(t, 'member-hub-link-', `
-    const donorId = mkDonor('a');
-    const invite = store.createInvite({ donorId, inviteId: '1001', inviteUrl: 'https://x/old', expiresAt: '2026-12-10T00:00:00.000Z' });
-    const updated = store.updateInviteLink(invite.id, { inviteUrl: 'https://x/new', expiresAt: '2026-12-20T00:00:00.000Z' });
-    console.log(JSON.stringify(updated));
-  `);
-  assert.equal(out.inviteUrl, 'https://x/new');
-  assert.equal(out.expiresAt, '2026-12-20T00:00:00.000Z');
-});
