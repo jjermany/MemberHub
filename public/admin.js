@@ -3686,7 +3686,7 @@
           empty.className = 'muted-text';
           empty.textContent = linkedCount
             ? `No unlinked Plex users found. ${linkedCount} existing user${linkedCount === 1 ? ' is' : 's are'} already connected or unavailable.`
-            : `No eligible existing Plex users were found.`;
+            : 'No eligible existing Plex users were found.';
           plexImportList.appendChild(empty);
           return;
         }
@@ -3701,12 +3701,12 @@
           checkbox.dataset.accountId = candidate.accountId || '';
           const copy = document.createElement('span');
           const title = document.createElement('strong');
-          title.textContent = candidate.email || `Unknown Plex user`;
+          title.textContent = candidate.email || 'Unknown Plex user';
           const detail = document.createElement('span');
           detail.className = 'help';
           detail.textContent = candidate.accountId
             ? `Plex account ${candidate.accountId}`
-            : `Plex account ID unavailable`;
+            : 'Plex account ID unavailable';
           copy.append(title, detail);
           row.append(checkbox, copy);
           plexImportList.appendChild(row);
@@ -3720,7 +3720,7 @@
 
       async function refreshPlexImportCandidates() {
         if (plexImportRefresh) plexImportRefresh.disabled = true;
-        if (plexImportStatus) plexImportStatus.textContent = `Finding existing Plex users…`;
+        if (plexImportStatus) plexImportStatus.textContent = 'Finding existing Plex users…';
         try {
           const response = await api('/api/admin/plex/import-candidates');
           renderPlexImportCandidates(
@@ -3754,7 +3754,7 @@
           accountId: checkbox.dataset.accountId || '',
         }));
         if (!selected.length) {
-          if (plexImportStatus) plexImportStatus.textContent = `Select at least one Plex user.`;
+          if (plexImportStatus) plexImportStatus.textContent = 'Select at least one Plex user.';
           return;
         }
         if (plexImportSubmit) plexImportSubmit.disabled = true;
@@ -4257,7 +4257,7 @@
         setNote(
           'metric-plex-note',
           plexSharedCount === donors.length && donors.length > 0
-            ? `Everyone is matched in Plex`
+            ? 'Everyone is matched in Plex'
             : `${needsInviteCount} invite${needsInviteCount === 1 ? '' : 's'} to send`
         );
         setNote(
@@ -4333,7 +4333,7 @@
           const hasSubscribers = Array.isArray(state.donors) && state.donors.length > 0;
           emptyMessage.innerHTML = hasSubscribers
             ? '<strong>No subscribers match this view</strong><span>Try a different search or reset the filters to see your community.</span>'
-            : `<strong>Your community starts here</strong><span>Invite a supporter or import existing Plex users using the actions above.</span>`;
+            : '<strong>Your community starts here</strong><span>Invite a supporter or import existing Plex users using the actions above.</span>';
           if (hasSubscribers) {
             const reset = document.createElement('button');
             reset.type = 'button';
@@ -4607,10 +4607,10 @@
             plexParts.push('<div class="donor-info-card-label">Waiting for acceptance</div>');
           } else if (donor.needsPlexInvite) {
             plexParts.push('<div class="donor-info-card-value access-state access-state--danger"><i data-lucide="mail-x" class="access-state-icon"></i> Not invited</div>');
-            plexParts.push(`<div class="donor-info-card-label">Send Plex invite</div>`);
+            plexParts.push('<div class="donor-info-card-label">Send Plex invite</div>');
           } else {
             plexParts.push('<div class="donor-info-card-value">Not checked</div>');
-            plexParts.push(`<div class="donor-info-card-label">Refresh Plex status or configure Plex settings.</div>`);
+            plexParts.push('<div class="donor-info-card-label">Refresh Plex status or configure Plex settings.</div>');
           }
           plexStatusEl.innerHTML = plexParts.join('');
         }
@@ -4634,11 +4634,11 @@
           if (donor.hadPreexistingAccess) {
             inviteParts.push('<span class="badge badge-note">Pre-existing access - will be preserved</span>');
           } else if (donor.plexShareState === 'shared') {
-            inviteParts.push(`<span class="badge badge-visited">Plex shared</span>`);
+            inviteParts.push('<span class="badge badge-visited">Plex shared</span>');
           } else if (donor.plexShareState === 'pending') {
-            inviteParts.push(`<span class="badge badge-note">Plex invite pending</span>`);
+            inviteParts.push('<span class="badge badge-note">Plex invite pending</span>');
           } else if (donor.needsPlexInvite) {
-            inviteParts.push(`<span class="badge badge-revoked">Needs Plex invite</span>`);
+            inviteParts.push('<span class="badge badge-revoked">Needs Plex invite</span>');
           }
 
           if (invites.length > 0) {
@@ -4799,7 +4799,7 @@
         if (currentlyEnabled) {
           const confirmed = await showConfirmModal(
             'Remove courtesy access',
-            `This removes courtesy privileges and referral access. Members with paid or trial access keep their Plex access. Anyone else loses it after 24 hours.`
+            'This removes courtesy privileges and referral access. Members with paid or trial access keep their Plex access. Anyone else loses it after 24 hours.'
           );
           if (!confirmed) {
             button.disabled = false;
@@ -4854,7 +4854,7 @@
         donorDetailActions.innerHTML = '';
         const actionGroups = {};
         [
-          ['access', 'Access & setup', `Plex access and setup links`],
+          ['access', 'Access & setup', 'Plex access and setup links'],
           ['account', 'Account', 'Status and communication'],
           ['danger', 'Remove access', 'Revocation and removal'],
         ].forEach(([key, label, description]) => {
@@ -4906,22 +4906,22 @@
         const canInvite = plexConfigured && Boolean(donor.email) && !donor.plexShared && statusAllowsInvite;
         const inviteBtn = document.createElement('button');
         inviteBtn.className = 'secondary';
-        inviteBtn.textContent = `Send Plex invite`;
+        inviteBtn.textContent = 'Send Plex invite';
         inviteBtn.disabled = !canInvite;
         inviteBtn.dataset.action = 'invite';
         inviteBtn.dataset.donorId = donor.id;
         if (!plexConfigured) {
-          inviteBtn.title = `Configure Plex settings to send invites.`;
+          inviteBtn.title = 'Configure Plex settings to send invites.';
         } else if (!donor.email) {
-          inviteBtn.title = `Add an email address to send a Plex invite.`;
+          inviteBtn.title = 'Add an email address to send a Plex invite.';
         } else if (donor.plexShared) {
-          inviteBtn.title = `User already has Plex access.`;
+          inviteBtn.title = 'User already has Plex access.';
         } else if (!statusAllowsInvite) {
-          inviteBtn.title = `User must have paid, trial, or courtesy access to receive a Plex invite.`;
+          inviteBtn.title = 'User must have paid, trial, or courtesy access to receive a Plex invite.';
         } else if (donor.plexPending) {
-          inviteBtn.title = `A Plex invite is already pending; click to check status or resend.`;
+          inviteBtn.title = 'A Plex invite is already pending; click to check status or resend.';
         } else {
-          inviteBtn.title = `Send a Plex invite to this subscriber.`;
+          inviteBtn.title = 'Send a Plex invite to this subscriber.';
         }
         appendAction('access', inviteBtn, 'send', canInvite ? 'primary' : 'secondary');
 
@@ -5027,7 +5027,7 @@
         const canRevoke = Boolean(activeInvite);
         const revokeBtn = document.createElement('button');
         revokeBtn.className = 'danger secondary';
-        revokeBtn.textContent = `Revoke Plex invite`;
+        revokeBtn.textContent = 'Revoke Plex invite';
         revokeBtn.disabled = !canRevoke;
         revokeBtn.dataset.action = 'revoke';
         revokeBtn.dataset.donorId = donor.id;
@@ -5048,15 +5048,15 @@
         );
         const revokePlexBtn = document.createElement('button');
         revokePlexBtn.className = 'danger secondary';
-        revokePlexBtn.textContent = `Revoke Plex access`;
+        revokePlexBtn.textContent = 'Revoke Plex access';
         revokePlexBtn.disabled = !canRevokePlex;
         revokePlexBtn.dataset.action = 'revoke-plex';
         revokePlexBtn.dataset.donorId = donor.id;
         revokePlexBtn.title = canRevokePlex
-          ? `Revoke Plex access for this subscriber`
+          ? 'Revoke Plex access for this subscriber'
           : isRevokedStatus(status)
-          ? `Plex access is already revoked or expired for this subscriber`
-          : `Revoke is available only for subscribers with Plex access or a pending share`;
+          ? 'Plex access is already revoked or expired for this subscriber'
+          : 'Revoke is available only for subscribers with Plex access or a pending share';
         appendAction('danger', revokePlexBtn, 'shield-x', 'danger');
 
         // Remove subscriber
@@ -5066,7 +5066,7 @@
         removeBtn.dataset.action = 'remove';
         removeBtn.dataset.donorId = donor.id;
         removeBtn.title =
-          `Remove this subscriber and local records without changing Plex access`;
+          'Remove this subscriber and local records without changing Plex access';
         appendAction('danger', removeBtn, 'trash-2', 'danger');
 
         // Disabled buttons do not reliably show their title tooltip, so say
@@ -5113,7 +5113,7 @@
             const plexState = state.plex;
             if (plexState) {
               if (!plexState.configured) {
-                plexStatusNote.textContent = `Configure Plex settings to send invites from this dashboard.`;
+                plexStatusNote.textContent = 'Configure Plex settings to send invites from this dashboard.';
                 plexStatusNote.dataset.state = 'warning';
                 const openSettings = document.createElement('button');
                 openSettings.type = 'button';
@@ -5167,7 +5167,7 @@
           if (plexState) {
             if (!plexState.configured) {
               plexStatusNote.textContent =
-                `Configure Plex settings to send invites from this dashboard.`;
+                'Configure Plex settings to send invites from this dashboard.';
               plexStatusNote.hidden = false;
             } else if (plexState.error) {
               plexStatusNote.textContent = `Unable to refresh Plex members: ${plexState.error}`;
@@ -5271,15 +5271,15 @@
           const inviteParts = [];
           if (donor.plexShareState === 'shared') {
             inviteParts.push(
-              `<span class="badge badge-visited" title="This subscriber already has Plex access.">Plex shared</span>`
+              '<span class="badge badge-visited" title="This subscriber already has Plex access.">Plex shared</span>'
             );
           } else if (donor.plexShareState === 'pending') {
             inviteParts.push(
-              `<span class="badge badge-note" title="A Plex invite is pending acceptance.">Plex invite pending</span>`
+              '<span class="badge badge-note" title="A Plex invite is pending acceptance.">Plex invite pending</span>'
             );
           } else if (donor.needsPlexInvite) {
             inviteParts.push(
-              `<span class="badge badge-revoked" title="Send a Plex invite to grant access.">Needs Plex invite</span>`
+              '<span class="badge badge-revoked" title="Send a Plex invite to grant access.">Needs Plex invite</span>'
             );
           }
           if (invites.length > 0) {
@@ -5343,20 +5343,20 @@
             inviteButton.disabled = !canInvite;
             let inviteTitle = '';
             if (!plexState || plexState.configured === false) {
-              inviteTitle = `Configure Plex settings to send invites.`;
+              inviteTitle = 'Configure Plex settings to send invites.';
             } else if (!donor.email) {
-              inviteTitle = `Add an email address to send a Plex invite.`;
+              inviteTitle = 'Add an email address to send a Plex invite.';
             } else if (donor.plexShared) {
-              inviteTitle = `User already has Plex access.`;
+              inviteTitle = 'User already has Plex access.';
             } else if (donor.plexPending) {
-              inviteTitle = `A Plex invite has already been sent and is pending acceptance.`;
+              inviteTitle = 'A Plex invite has already been sent and is pending acceptance.';
             } else if (status === 'pending') {
               inviteTitle =
-                `Pending subscribers must activate their subscription before a Plex invite can be sent.`;
+                'Pending subscribers must activate their subscription before a Plex invite can be sent.';
             } else if (canInvite) {
-              inviteTitle = `Send a Plex invite to this subscriber.`;
+              inviteTitle = 'Send a Plex invite to this subscriber.';
             } else {
-              inviteTitle = `Plex invite is not available for this subscriber right now.`;
+              inviteTitle = 'Plex invite is not available for this subscriber right now.';
             }
             inviteButton.title = inviteTitle;
           }
@@ -5422,15 +5422,15 @@
             );
             revokePlexButton.disabled = !canRevokePlex;
             revokePlexButton.title = canRevokePlex
-              ? `Revoke Plex access for this subscriber`
+              ? 'Revoke Plex access for this subscriber'
               : isRevokedStatus(status)
-              ? `Plex access is already revoked or expired for this subscriber`
-              : `Revoke is available only for subscribers with Plex access or a pending share`;
+              ? 'Plex access is already revoked or expired for this subscriber'
+              : 'Revoke is available only for subscribers with Plex access or a pending share';
           }
 
           if (removeButton) {
             removeButton.title =
-              `Remove this subscriber and local records without changing Plex access`;
+              'Remove this subscriber and local records without changing Plex access';
           }
 
           if (inviteParts.length > 0) {
@@ -5483,9 +5483,9 @@
           'invite.auto.skipped': 'Automatic invite skipped',
           'invite.auto.failed': 'Automatic invite failed',
           'invite.trial.generated': 'Trial setup link created',
-          'plex.invite.admin_sent': `Plex invite sent by admin`,
-          'plex.invite.revoked': `Plex invite revoked`,
-          'plex.access.revoked': `Plex access revoked`,
+          'plex.invite.admin_sent': 'Plex invite sent by admin',
+          'plex.invite.revoked': 'Plex invite revoked',
+          'plex.access.revoked': 'Plex access revoked',
           'plex.access.unfriend_failed': 'Plex unfriend failed',
           'announcement.email.sent': 'Announcement email sent',
           'automation.ups.event.accepted': 'UPS event received',
@@ -5578,7 +5578,7 @@
         if (eventType && eventType.includes('plex')) {
           return target
             ? `Plex access workflow updated for ${target}.`
-            : `Plex access workflow was updated.`;
+            : 'Plex access workflow was updated.';
         }
         if (eventType && eventType.includes('subscription')) {
           return target
@@ -5892,7 +5892,7 @@
               method: 'POST',
             });
           } catch (plexErr) {
-            console.warn(`Failed to sync Plex status during refresh:`, plexErr);
+            console.warn('Failed to sync Plex status during refresh:', plexErr);
             plexSyncFailed = true;
           }
         }
@@ -5932,7 +5932,7 @@
             detailLines.push(`Needs attention: ${donorLabels.join(', ')}.`);
           }
         } else if (plexSyncFailed) {
-          detailLines.push(`Plex sync did not complete, but the dashboard data was still reloaded.`);
+          detailLines.push('Plex sync did not complete, but the dashboard data was still reloaded.');
         }
 
         await showNoticeModal('Subscriber List Refreshed', 'The subscriber list has been updated.', {
@@ -7264,7 +7264,7 @@
                 requiresReload = true;
               }
               const inviteMessage =
-                (response && response.message) || `Plex invite created successfully.`;
+                (response && response.message) || 'Plex invite created successfully.';
               showDashboardToast(inviteMessage, (response && response.info) ? 'info' : 'success');
             } else if (action === 'share' || action === 'share-generate') {
               const regenerate = action === 'share-generate' ? true : event.shiftKey;
@@ -7361,12 +7361,12 @@
               const creator = getInviteCreatorDetails(
                 button.dataset.inviteCreator || 'unknown'
               );
-              if (!(await showConfirmModal(`Revoke Plex invite`, `${creator.label}. Revoke the latest Plex invite for this subscriber? The recipient will lose access to that invite URL.`))) {
+              if (!(await showConfirmModal('Revoke Plex invite', `${creator.label}. Revoke the latest Plex invite for this subscriber? The recipient will lose access to that invite URL.`))) {
                 return;
               }
               await api(`/api/admin/subscribers/${donorId}/revoke`, { method: 'POST' });
             } else if (action === 'revoke-plex') {
-              if (!(await showConfirmModal(`Revoke Plex access`, `This will remove the subscriber's access to your Plex server. They will need a new invite to regain access.`))) {
+              if (!(await showConfirmModal('Revoke Plex access', `This will remove the subscriber's access to your Plex server. They will need a new invite to regain access.`))) {
                 button.disabled = false;
                 return;
               }
@@ -7387,7 +7387,7 @@
               } else {
                 requiresReload = true;
               }
-              const successMessage = (response && response.message) || `Plex access revoked successfully.`;
+              const successMessage = (response && response.message) || 'Plex access revoked successfully.';
               // The member is still a Plex friend: keep the notice up long
               // enough to act on.
               if (response && response.unfriendError) {
@@ -7396,7 +7396,7 @@
                 showDashboardToast(successMessage, 'success');
               }
             } else if (action === 'remove') {
-              if (!(await showConfirmModal('Remove subscriber', `This permanently deletes the subscriber and related local invites, payments, and setup links. Their Plex access will remain active. Use “Revoke Plex access” separately if you also want to remove them from Plex.`))) {
+              if (!(await showConfirmModal('Remove subscriber', 'This permanently deletes the subscriber and related local invites, payments, and setup links. Their Plex access will remain active. Use “Revoke Plex access” separately if you also want to remove them from Plex.'))) {
                 return;
               }
               const response = await api(
@@ -7405,7 +7405,7 @@
               );
               showDashboardToast(
                 (response && response.message) ||
-                  `Subscriber removed. Plex access was preserved.`,
+                  'Subscriber removed. Plex access was preserved.',
                 'success'
               );
             }
@@ -7692,7 +7692,7 @@
               } else {
                 requiresReload = true;
               }
-              const inviteMessage = (response && response.message) || `Plex invite created successfully.`;
+              const inviteMessage = (response && response.message) || 'Plex invite created successfully.';
               showDashboardToast(inviteMessage, (response && response.info) ? 'info' : 'success');
             } else if (action === 'share' || action === 'share-generate') {
               const regenerate = action === 'share-generate' ? true : event.shiftKey;
@@ -7777,7 +7777,7 @@
               const creator = getInviteCreatorDetails(
                 button.dataset.inviteCreator || 'unknown'
               );
-              if (!(await showConfirmModal(`Revoke Plex invite`, `${creator.label}. Revoke this Plex invite? The recipient will lose access to that invite URL.`))) {
+              if (!(await showConfirmModal('Revoke Plex invite', `${creator.label}. Revoke this Plex invite? The recipient will lose access to that invite URL.`))) {
                 button.disabled = false;
                 return;
               }
@@ -7804,7 +7804,7 @@
                 showDashboardToast(successMessage, 'success');
               }
             } else if (action === 'revoke-plex') {
-              if (!(await showConfirmModal(`Revoke Plex access`, `This will remove the subscriber's access to your Plex server. They will need a new invite to regain access.`))) {
+              if (!(await showConfirmModal('Revoke Plex access', `This will remove the subscriber's access to your Plex server. They will need a new invite to regain access.`))) {
                 button.disabled = false;
                 return;
               }
@@ -7825,7 +7825,7 @@
               } else {
                 requiresReload = true;
               }
-              const successMessage = (response && response.message) || `Plex access revoked successfully.`;
+              const successMessage = (response && response.message) || 'Plex access revoked successfully.';
               // The member is still a Plex friend: keep the notice up long
               // enough to act on.
               if (response && response.unfriendError) {
@@ -7834,7 +7834,7 @@
                 showDashboardToast(successMessage, 'success');
               }
             } else if (action === 'remove') {
-              if (!(await showConfirmModal('Remove subscriber', `Remove this subscriber and related local records? Their Plex access will remain active. Use “Revoke Plex access” separately if needed. This action cannot be undone.`))) {
+              if (!(await showConfirmModal('Remove subscriber', 'Remove this subscriber and related local records? Their Plex access will remain active. Use “Revoke Plex access” separately if needed. This action cannot be undone.'))) {
                 button.disabled = false;
                 return;
               }
@@ -7847,7 +7847,7 @@
               selectedDonorId = null;
               showDashboardToast(
                 (response && response.message) ||
-                  `Subscriber removed. Plex access was preserved.`,
+                  'Subscriber removed. Plex access was preserved.',
                 'success'
               );
               renderSubscribers();

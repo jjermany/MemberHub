@@ -2563,13 +2563,16 @@ test('settings no longer expose a media server choice or the retired server', as
   const response = await agent.get('/api/admin/settings');
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.equal(retired in body.settings, false);
-  assert.equal('mediaServer' in body.settings, false);
+  for (const group of RETIRED_SETTINGS_GROUPS) {
+    assert.equal(group in body.settings, false, `${group} is not a settings group`);
+  }
   assert.equal('mediaServer' in body, false);
   assert.equal(`${retired}Status` in body.settings.health, false);
   assert.equal(`${retired}TestedAt` in body.settings.health, false);
   assert.equal(`${retired}Message` in body.settings.health, false);
 
+  // The refusals below are logged as warnings; keep them out of the output.
+  stubModule(t, logger, 'warn', () => {});
   for (const group of RETIRED_SETTINGS_GROUPS) {
     const saved = await putJson(agent, `/api/admin/settings/${group}`, csrfToken, { provider: 'plex' });
     assert.equal(saved.status, 400, `saving ${group} is refused`);
@@ -2942,4 +2945,21 @@ test('admin resend of a Plex invite emails the stored link', async (t) => {
   assert.equal(body.message, 'Invite email resent.');
   assert.equal(emails.length, 1);
   assert.equal(emails[0].inviteUrl, 'https://old.example.com/invite#old');
+});
+
+test('admin resend says so when the member has no active invite', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const donor = createDonor({ email: 'member@example.com', name: 'Member', status: 'active' });
+  const emails = [];
+  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
+    emails.push(payload);
+  });
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/email`, {
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'No active invite to email');
+  assert.equal(emails.length, 0);
 });

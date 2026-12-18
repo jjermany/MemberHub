@@ -1477,3 +1477,25 @@ test('a member already on the server can start a trial without choosing librarie
     assert.equal(getDonorById(donor.id).hadPreexistingAccess, true);
   });
 });
+
+test('member session offers Overseerr when its address is set', async (t) => {
+  resetDatabase();
+  const previous = settingsStore.getGroup('app').overseerrBaseUrl;
+  t.after(() => {
+    settingsStore.updateGroup('app', { overseerrBaseUrl: previous });
+    resetDatabase();
+  });
+
+  await withTestServer(async (client) => {
+    await signedInMember(client);
+    const without = await (await client.get('/customer/session')).json();
+    assert.deepEqual(without.integrations.overseerr, { url: '', enabled: false });
+
+    settingsStore.updateGroup('app', { overseerrBaseUrl: 'https://requests.example.com' });
+    const withUrl = await (await client.get('/customer/session')).json();
+    assert.deepEqual(withUrl.integrations.overseerr, {
+      url: 'https://requests.example.com',
+      enabled: true,
+    });
+  });
+});
