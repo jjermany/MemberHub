@@ -307,10 +307,9 @@ function ensureDonorLibrarySelectionColumn() {
 }
 
 /**
- * `ready_email_sent_at` records the "You're all set" email sent once a member
- * has created their Silo account (services/silo-ready.js). Invites that exist
- * when the column is added are marked sent, so members who joined before the
- * email existed are never sent it.
+ * `ready_email_sent_at` recorded the "You're all set" email of the former
+ * Silo integration. The column is kept so the schema is never rolled back.
+ * Invites that exist when the column is added are marked sent.
  */
 function ensureInviteReadyEmailColumn() {
   const columns = db.prepare("PRAGMA table_info('invites')").all();
@@ -340,6 +339,97 @@ function ensureInviteDeliveryColumns() {
     )
   `);
 }
+
+const SILO_HEALTH_KEYS = ['siloStatus', 'siloTestedAt', 'siloMessage'];
+
+function parseJsonOrNull(value) {
+  try {
+    return JSON.parse(value);
+  } catch (err) {
+    return null;
+  }
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Returns the selection without its Silo picks, or null when it has none. */
+function withoutSiloPicks(selection) {
+  if (!isPlainObject(selection)) {
+    return null;
+  }
+  let changed = false;
+  const stripped = { ...selection };
+  if (Object.prototype.hasOwnProperty.call(stripped, 'silo')) {
+    delete stripped.silo;
+    changed = true;
+  }
+  for (const key of ['grants', 'chosenAt']) {
+    const nested = stripped[key];
+    if (isPlainObject(nested) && Object.prototype.hasOwnProperty.call(nested, 'silo')) {
+      const rest = { ...nested };
+      delete rest.silo;
+      stripped[key] = rest;
+      changed = true;
+    }
+  }
+  return changed ? stripped : null;
+}
+
+/**
+ * Member Hub no longer supports Silo. Installs that used it are cleaned on
+ * startup: Silo account ids and invites are cleared (invites are revoked and
+ * kept for history), the stored provider choice and Silo settings are removed
+ * so the app falls back to Plex, and Silo library picks are dropped. Safe to
+ * run on every startup; a clean database is left unchanged.
+ */
+const removeSiloData = db.transaction(() => {
+  db.exec(`
+    UPDATE donors SET plex_account_id = NULL WHERE plex_account_id LIKE 'silo:%';
+
+    UPDATE invites SET revoked_at = CURRENT_TIMESTAMP
+     WHERE plex_invite_id LIKE 'silo-invite:%' AND revoked_at IS NULL;
+
+    UPDATE invites
+       SET plex_account_id = CASE
+             WHEN plex_account_id LIKE 'silo:%' THEN NULL
+             ELSE plex_account_id
+           END,
+           plex_invite_id = NULL,
+           plex_invite_url = NULL,
+           plex_invite_status = NULL
+     WHERE plex_invite_id LIKE 'silo-invite:%';
+
+    DELETE FROM settings WHERE key IN ('silo', 'mediaServer');
+  `);
+
+  const health = db.prepare("SELECT value FROM settings WHERE key = 'health'").get();
+  const healthValues = health ? parseJsonOrNull(health.value) : null;
+  if (isPlainObject(healthValues) && SILO_HEALTH_KEYS.some((key) => key in healthValues)) {
+    SILO_HEALTH_KEYS.forEach((key) => delete healthValues[key]);
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'health'").run(
+      JSON.stringify(healthValues)
+    );
+  }
+
+  // A very old database can still lack this column at this point.
+  const donorColumns = db.prepare("PRAGMA table_info('donors')").all();
+  if (!donorColumns.some((column) => column.name === 'library_selection')) {
+    return;
+  }
+  const updateSelection = db.prepare('UPDATE donors SET library_selection = ? WHERE id = ?');
+  db.prepare(
+    "SELECT id, library_selection FROM donors WHERE library_selection LIKE '%\"silo\"%'"
+  )
+    .all()
+    .forEach((row) => {
+      const stripped = withoutSiloPicks(parseJsonOrNull(row.library_selection));
+      if (stripped) {
+        updateSelection.run(JSON.stringify(stripped), row.id);
+      }
+    });
+});
 
 function ensureProspectsTableColumns() {
   const columns = db.prepare("PRAGMA table_info('prospects')").all();
@@ -682,6 +772,7 @@ ensureInviteLinkExpirationColumns();
 ensureInvitePlexColumns();
 ensureInviteReadyEmailColumn();
 ensureInviteDeliveryColumns();
+removeSiloData();
 ensureSupportTables();
 
 /**
