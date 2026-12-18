@@ -664,10 +664,32 @@ function ensureDonorSubscriptionOptional() {
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
+    `);
 
-      INSERT INTO donors_new (id, email, name, paypal_subscription_id, status, last_payment_at, access_expires_at, password_hash, plex_account_id, plex_email, email_verified_at, created_at, updated_at)
-        SELECT id, email, name, paypal_subscription_id, status, last_payment_at, access_expires_at, password_hash, plex_account_id, plex_email, email_verified_at, created_at, updated_at
-        FROM donors;
+    // Carry over every column other migrations have added, with its data,
+    // so the rebuild never drops one.
+    const quote = (name) => `"${String(name).replace(/"/g, '""')}"`;
+    const rebuilt = new Set(
+      db.prepare("PRAGMA table_info('donors_new')").all().map((column) => column.name)
+    );
+    for (const column of columns) {
+      if (rebuilt.has(column.name)) continue;
+      const hasDefault = column.dflt_value !== null && column.dflt_value !== undefined;
+      db.exec(
+        `ALTER TABLE donors_new ADD COLUMN ${quote(column.name)} ${column.type || ''}` +
+          (column.notnull && hasDefault ? ' NOT NULL' : '') +
+          (hasDefault ? ` DEFAULT ${column.dflt_value}` : '')
+      );
+      rebuilt.add(column.name);
+    }
+    const copied = columns
+      .map((column) => column.name)
+      .filter((name) => rebuilt.has(name))
+      .map(quote)
+      .join(', ');
+
+    db.exec(`
+      INSERT INTO donors_new (${copied}) SELECT ${copied} FROM donors;
 
       DROP TABLE donors;
 

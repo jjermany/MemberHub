@@ -101,6 +101,44 @@ test('legacy databases migrate invite links and donors', (t) => {
   });
 });
 
+test('legacy donor rebuild keeps columns added by other migrations', (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-'));
+  const legacyDbFile = path.join(tempDir, 'legacy.db');
+  createLegacyDatabase(legacyDbFile);
+  // A legacy table that already carries a newer column with data in it.
+  const seed = new Database(legacyDbFile);
+  seed.exec('ALTER TABLE donors ADD COLUMN courtesy_access INTEGER NOT NULL DEFAULT 0');
+  seed.exec('UPDATE donors SET courtesy_access = 1 WHERE id = 1');
+  seed.close();
+  t.after(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const script = `
+    const { db } = require('./server/db');
+    console.log(JSON.stringify({
+      columns: db.prepare("PRAGMA table_info('donors')").all(),
+      donor: db.prepare('SELECT email, courtesy_access FROM donors WHERE id = 1').get(),
+    }));
+    db.close();
+  `;
+  const child = spawnSync(process.execPath, ['-e', script], {
+    cwd: path.resolve(__dirname, '..'),
+    env: { ...process.env, NODE_ENV: 'test', DATABASE_FILE: legacyDbFile },
+    encoding: 'utf8',
+  });
+
+  assert.equal(child.status, 0, child.stderr);
+  const payload = JSON.parse(child.stdout);
+  const columns = new Map(payload.columns.map((column) => [column.name, column]));
+  assert.equal(columns.get('paypal_subscription_id').notnull, 0);
+  // Added earlier in the same startup; the rebuild must not drop them.
+  assert.ok(columns.has('pending_email'), 'pending_email survives the rebuild');
+  assert.ok(columns.has('library_selection'), 'library_selection survives the rebuild');
+  assert.equal(columns.get('courtesy_access').notnull, 1);
+  assert.deepEqual(payload.donor, { email: 'legacy@example.com', courtesy_access: 1 });
+});
+
 test('existing invites are marked as already sent the ready email', (t) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-hub-ready-'));
   const dbFile = path.join(tempDir, 'existing.db');
