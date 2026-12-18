@@ -95,7 +95,7 @@ After signing in you can manage the admin username and password directly from th
 
 ### Configure integrations
 
-Use the **Integration settings** panel in the admin dashboard to store PayPal, Plex, and SMTP credentials. Values are written to the database so they survive restarts without exposing secrets in environment files. Saved secrets (PayPal client secret, SMTP password, Plex token, Silo API key) are never sent back to the browser: the form shows a masked placeholder, and leaving it unchanged keeps the stored value.
+Use the **Integration settings** panel in the admin dashboard to store PayPal, Plex, and SMTP credentials. Values are written to the database so they survive restarts without exposing secrets in environment files. Saved secrets (PayPal client secret, SMTP password, Plex token) are never sent back to the browser: the form shows a masked placeholder, and leaving it unchanged keeps the stored value.
 
 Set the Overseerr base URL under **Application settings** to expose a shortcut on the donor dashboard for media requests.
 
@@ -140,127 +140,48 @@ Each integration also provides a **Test** button directly beneath the save actio
 
 PayPal settings now include fields for the subscription plan ID, recurring price, and currency. The plan ID powers the "Open PayPal subscription" button on shareable invite pages, and the price is shown as a reminder to donors before they generate their Plex invite.
 
-### Choosing a media server (Plex or Silo)
+### Removing access
 
-Member Hub can grant access on **Plex** or **Silo**. Pick one under
-**Integrations → Media server**, configure and test that server's form, then
-save the choice. Invites, revocations, access checks, member-facing wording,
-and emails follow the active server. Switching does not migrate existing
-members: it changes where new invites and revocations are sent.
+When access ends (expiry, cancellation, or an admin removing it), Member Hub unshares your Plex server from the member. Removing a member's access also removes them from your Plex Friends list. This applies to the whole Plex account, so they lose access to any other server you share with them from it.
 
-#### Silo setup
+If the unshare works but the unfriend fails, access is still treated as removed. Who hears about it depends on how the access ended:
 
-1. In Silo, sign in as an administrator and create an API key. Leave scopes
-   empty (an unscoped key): invitations and library listing are not covered by
-   the narrow `admin:users` scope.
-2. In Member Hub, open **Integrations → Silo invites** and enter the Silo
-   **Server URL** (the main Silo address, not the Jellyfin-compatible port) and
-   the **API key** (`sa_…`).
-3. Click **Test Silo connection**. The test checks reachability and
-   administrator access, and refreshes the form's library list (see
-   [Libraries](#libraries-what-members-get)).
-4. Choose what happens **when access ends**: disable the Silo account
-   (recommended; it is re-enabled automatically if the member subscribes again)
-   or delete it.
-5. Select **Silo** under **Media server** and save.
-
-**Moving members between servers.** Saving the **Media server** choice only
-changes where *new* invites and revocations go. To bring existing members
-along, use **Move members to Silo** (or **Move members to Plex**) under
-**Integrations → Move members**:
-
-- It shows a preview first: how many members are already on the target
-  server or have a pending invite, anyone skipped for lack of an email
-  address, and a checklist of everyone who could be invited.
-- The checklist starts with the members who have access on your current
-  server ticked. Members who are entitled but never joined (for example, paid
-  but never accepted) start unticked. Use **All**, **None**, **Only current**,
-  or the filter to change who is invited.
-- On confirm it makes the target server active, then invites the ticked
-  members. Member Hub emails Silo claim links; Plex sends its own invite
-  emails. Anyone you left unticked can be invited by moving again.
-- Access on the old server is **not** removed, so members keep watching while
-  they accept. Cancellations still revoke access on both servers.
-- If the target server can't be reached, nothing changes. The move is safe to
-  run again: members already there or already invited are skipped.
-- Each member's library picks come along, matched by library name (so
-  "Movies" on Plex becomes "movies" on Silo). Picks with no match are dropped;
-  members with nothing that matches get the new server's defaults.
-
-**What members see on Silo.** While Silo is active, invite emails become a
-"Welcome to Silo" email and the member portal shows a matching card: Silo's
-built-in requests and Watch Party, App Store and Google Play buttons for the
-official Silo Media Player app, how to find it on Apple TV, Android TV,
-Roku and Fire TV,
-and the server address to sign in with. The Overseerr card is hidden, since
-requests happen in the Silo app. The text and app links live in
-`server/utils/silo-welcome.js`.
-
-The welcome opens one of two ways. Members who had Plex with us before
-(imported from Plex, a linked Plex account, a Plex invite on record, or moved
-over with "Move members") read that we're migrating from Plex to Silo.
-Everyone else (new supporters, referrals, trials) reads what Silo is. The
-setup page from a share link shows a short "Watch on Silo" note, and the
-"You have been invited to Member Hub" email says members watch through Silo.
-
-**Signing in to Silo.** Silo makes the invited email address the account's
-username, and the member chooses only a password when they create the
-account, so Member Hub never holds a password to send. Instead the welcome
-email and portal card spell out what to type: the server address (the Silo
-**Server URL**, so it must be the public address), their username, and that
-the password is the one they chose. About ten minutes after a member creates
-their account, Member Hub emails them **"You're all set on Silo"** with the
-same sign-in details and the app links, once. Members who joined before this
-email existed are not sent it.
-
-How it maps:
-
-- A new member gets a Silo invitation bound to their email. If that email
-  already has a Silo account, the account is (re-)enabled instead.
-- Members do not link a Plex account when Silo is active.
-- Members are matched to Silo accounts by email. Silo administrator and owner
-  accounts are never modified.
-- If a revocation fails (for example, Silo is offline), the access expiry is
-  kept and the scheduled job retries.
-- Member Hub emails the claim link itself. If Silo also has SMTP configured,
-  Silo may send its own invitation email too, so a member can get two emails
-  for the same invite. Either link works.
+- **Manual removals** (an admin revoking an invite or Plex access): the admin sees a message saying the member is still in the Plex Friends list, with the error, and can remove them by hand in Plex under **Users & Sharing**.
+- **Automatic removals** (expiry, cancellation): a "Plex unfriend failed" entry is recorded in the **Activity Log**. Check it and remove the friend by hand in Plex.
 
 ### Libraries: what members get
 
 Members choose the libraries they want, so their home screen only shows what
 they watch.
 
-- **Admin catalog.** Each media server form under **Integrations** lists every
-  library on that server. Mark each one **Available** (members may choose it)
+- **Admin catalog.** The Plex form under **Integrations** lists every
+  library on the server. Mark each one **Available** (members may choose it)
   or **Hidden** (members never see it). Changes save as you make them. The
   list loads from the server when you open it; **Refresh** reloads it.
   Libraries added to the server later start out **Hidden** until you make
   them available. The first time the list loads, libraries from the old
   "shared with new subscribers" setting (or all of them, if none were set)
   start out Available.
-- **Members choose during setup.** After creating their account (and, on Plex,
-  linking it), a member ticks the libraries they want. Everything Available is
+- **Members choose during setup.** After creating their account and linking their
+  Plex account, a member ticks the libraries they want. Everything Available is
   pre-ticked. Their invite is created only after this step, with exactly those
   libraries. A member who paid but has not chosen yet is reminded on their
   dashboard; saving their picks sends the invite.
-- **Changing later.** On Silo, members change their libraries anytime from
-  **Account → Your libraries**; it applies to their Silo account right away.
-  On Plex, libraries are set when the invite is created; members ask you for
-  changes.
+- **Choosing once.** Libraries are set once, when the invite is created.
+  Plex sends its own invite email, and members cannot change their libraries
+  afterwards.
 - **Per-member edits.** A subscriber's detail panel has a **Libraries**
   section. You can tick any library, including Hidden ones, to grant it to
-  that member only. On Silo, saving applies to their account immediately (or
-  when their invite is created, if they have no account yet).
+  that member only. You can change a member's libraries only before their
+  invite goes out.
 - **Safety rules.** Hiding a library never takes it away from members who
   already picked it. A library deleted from the server is dropped from
   everyone's picks; if nothing is left, the member gets the Available
-  defaults. Invites you send from the admin and member moves never wait for
+  defaults. Invites you send from the admin never wait for
   a choice: they use the member's picks, or the defaults. If the server can't
   be reached to load the list, invites go out with the server's own default
   access rather than waiting.
-- **Members from before this feature** keep exactly the access they have. On
-  Silo, their portal starts from the libraries their account has today.
+- **Members from before this feature** keep exactly the access they have.
 
 ### Running
 
@@ -506,7 +427,7 @@ Subscribers can also access the same invite controls from the `/dashboard` exper
 
 Paid members and admin-confirmed courtesy members can send referral invites. Member-generated referrals always use the normal trial/paid onboarding path; only an administrator can grant courtesy access. Courtesy members see a quieter dashboard that makes clear their access is already covered while leaving an unobtrusive, optional PayPal support action available.
 
-From the **Subscribers** tab, use **Import Plex users** to find accepted members who already have access to the configured server but are not connected to Member Hub. Imported users receive courtesy access and a setup link without receiving a duplicate Plex share. You can optionally email each selected user their personal setup link as part of the import. To send an imported member the latest setup email later, create a fresh setup link from their subscriber actions and select **Send setup email**. To invite someone new with courtesy access, use **Invite supporter**, select **Grant courtesy access**, and share the generated setup link. Courtesy access can also be granted or removed from an existing subscriber’s detail actions; removing it does not automatically revoke the Plex share. Removing a subscriber deletes only their Member Hub records and preserves their Plex server access; use the separate **Revoke Plex access** action when you also intend to remove their server share.
+From the **Subscribers** tab, use **Import Plex users** to find accepted members who already have access to the configured server but are not connected to Member Hub. Imported users receive courtesy access and a setup link without receiving a duplicate Plex share. You can optionally email each selected user their personal setup link as part of the import. To send an imported member the latest setup email later, create a fresh setup link from their subscriber actions and select **Send setup email**. To invite someone new with courtesy access, use **Invite supporter**, select **Grant courtesy access**, and share the generated setup link. Courtesy access can also be granted or removed from an existing subscriber’s detail actions; removing it does not automatically revoke the Plex share. Removing a subscriber deletes only their Member Hub records and preserves their Plex server access; use the separate **Revoke Plex access** action when you also intend to remove their server share, which also takes them off your Plex Friends list (see [Removing access](#removing-access)).
 
 ### Customer dashboard
 

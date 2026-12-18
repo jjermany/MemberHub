@@ -27,7 +27,6 @@ const {
   logEvent,
   getRecentEvents,
   createInvite: createInviteRecord,
-  recordInviteDelivery,
   listSupportRequests,
   getSupportThreadById,
   markSupportRequestResolved,
@@ -43,16 +42,11 @@ const {
 const { requireAdmin } = require('../middleware/auth');
 const paypalService = require('../services/paypal');
 const emailService = require('../services/email');
-const plexService = require('../services/media-server');
+const plexService = require('../services/plex');
 const memberLibraries = require('../services/member-libraries');
 const memberInvites = require('../services/member-invites');
-const plexProvider = require('../services/plex');
-const siloProvider = require('../services/silo');
 const adminNotifications = require('../services/admin-notifications');
-const mediaMigration = require('../services/media-migration');
-const { emailInviteLinkOrThrow, isComingFromPlex } = require('../utils/invite-email');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
-const { resendSiloInvite } = require('../services/invite-resend');
 const logger = require('../utils/logger');
 const settingsStore = require('../state/settings');
 const {
@@ -97,7 +91,7 @@ const {
 // Named before the Member Hub rename; renaming it would sign everyone out.
 const SESSION_COOKIE_NAME = 'plex-donate.sid';
 const PENDING_ADMIN_LOGIN_TTL_MS = 10 * 60 * 1000;
-const TESTABLE_SETTINGS_GROUPS = new Set(['app', 'paypal', 'smtp', 'plex', 'silo']);
+const TESTABLE_SETTINGS_GROUPS = new Set(['app', 'paypal', 'smtp', 'plex']);
 
 function normalizeHealthMessage(value) {
   const message = value == null ? '' : String(value).trim();
@@ -402,7 +396,7 @@ async function createTrialExtensionInvite(donor) {
       email: inviteEmail,
       friendlyName: donor.name || donor.email || inviteEmail,
       invitedId: donor.plexAccountId || undefined,
-      ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
+      ...(await memberLibraries.inviteLibraryFields(donor)),
     });
     const inviteRecord = createInviteRecord({
       donorId: donor.id,
@@ -433,24 +427,12 @@ async function createTrialExtensionInvite(donor) {
       plexInviteId: inviteRecord.plexInviteId,
     });
 
-    // Plex and Silo (when it emailed the invite) deliver it themselves. Any
-    // other Silo invite is delivered by the trial-extended email, which the
-    // route sends and records (inviteDelivery 'trial_email').
-    const providerId = plexService.getProviderId();
-    if (
-      plexService.sendsOwnInviteEmail(providerId) ||
-      (plexInvite && (plexInvite.existingAccount || plexInvite.deliveryStatus === 'sent'))
-    ) {
-      const { deliveredBy } = await deliverInviteEmail({
-        inviteId: inviteRecord.id,
-        providerId,
-        created: plexInvite,
-        sendOwnEmail: null,
-      });
-      return { status: 'created', invite: inviteRecord, inviteDelivery: deliveredBy };
-    }
-
-    return { status: 'created', invite: inviteRecord, inviteDelivery: 'trial_email' };
+    // Plex emails its own invites.
+    const { deliveredBy } = await deliverInviteEmail({
+      inviteId: inviteRecord.id,
+      sendOwnEmail: null,
+    });
+    return { status: 'created', invite: inviteRecord, inviteDelivery: deliveredBy };
   } catch (err) {
     if (err && err.plexAlreadyInvited) {
       logger.info('Plex indicated extended trial user already has a pending invite', {
@@ -662,13 +644,17 @@ function buildPlexRevocationContext(donor) {
   const inviteForPlex = activeInvite || latestInvite || null;
   const donorForCandidates = { ...donor, invites };
   const emailCandidates = collectDonorEmailCandidates(donorForCandidates);
-  const idCandidates = collectDonorIdCandidates(donorForCandidates);
+  // Only a real Plex account id may identify the account to revoke: an
+  // invite id is a different kind of id and could collide with another user.
+  const accountIds = [donor.plexAccountId, ...invites.map((invite) => invite && invite.plexAccountId)]
+    .map((value) => (value === null || value === undefined ? '' : String(value).trim()))
+    .filter(Boolean);
 
   return {
     invites,
     activeInvite,
     inviteForPlex,
-    plexAccountId: idCandidates.length > 0 ? idCandidates[0] : null,
+    plexAccountId: accountIds.length > 0 ? accountIds[0] : null,
     plexEmail: emailCandidates.length > 0 ? emailCandidates[0] : null,
   };
 }
@@ -737,6 +723,7 @@ async function revokePlexAccessForDonor(donor, context) {
         plexAccountId: plexAccountId || donor.plexAccountId,
         inviteId: inviteForPlex ? inviteForPlex.id : null,
         reason: 'admin_manual_revoke',
+        unfriended: Boolean(result.unfriended),
       });
 
       adminNotifications
@@ -753,11 +740,47 @@ async function revokePlexAccessForDonor(donor, context) {
         );
     }
 
+    if (result && result.unfriendError) {
+      logger.warn('Failed to remove Plex friend', result.unfriendError);
+      logEvent('plex.access.unfriend_failed', {
+        donorId: donor.id,
+        error: result.unfriendError,
+        context: 'admin-dashboard',
+      });
+    }
+
     return { ...result, success };
   } catch (err) {
     logger.warn('Failed to revoke Plex access', err.message);
     return { success: false, reason: err.message };
   }
+}
+
+// Shown when the share was removed but the member is still a Plex friend.
+function unfriendFailedMessage(unfriendError) {
+  return `Plex access removed, but they are still in your Plex Friends list: ${unfriendError}. Remove them in Plex under Users & Sharing.`;
+}
+
+// Adds the failed friends-list check to a message when Plex found no share
+// to remove (so the admin is not told only that nothing was found).
+function withFriendsListCheckFailure(text, plexResult) {
+  if (!plexResult || !plexResult.unfriendError) {
+    return text;
+  }
+  const base = String(text || '').replace(/\.\s*$/, '');
+  return `${base}. Could not check your Plex Friends list: ${plexResult.unfriendError}.`;
+}
+
+// The unfriend outcome fields of a revoke result, for the admin response.
+function unfriendOutcome(plexResult) {
+  const outcome = {};
+  if (plexResult && typeof plexResult.unfriended === 'boolean') {
+    outcome.unfriended = plexResult.unfriended;
+  }
+  if (plexResult && plexResult.unfriendError) {
+    outcome.unfriendError = plexResult.unfriendError;
+  }
+  return outcome;
 }
 
 router.use(express.json());
@@ -1174,7 +1197,6 @@ router.get(
         configured: plexContext.configured,
         error: plexContext.error,
       },
-      mediaServer: plexService.getProviderInfo(),
       events,
       settings,
       shareLinks,
@@ -1327,7 +1349,6 @@ router.patch(
       previousCourtesyAccess: wasCourtesy,
     });
 
-    const serverLabel = settingsStore.getMediaServerInfo().label || 'Plex';
     let message;
     let emailWarning = '';
 
@@ -1384,9 +1405,9 @@ router.patch(
                 year: 'numeric',
               })}, when their paid time runs out`
             : `in ${COURTESY_REMOVAL_GRACE_HOURS} hours`;
-        message = `Courtesy access removed. They have no paid access, so their ${serverLabel} access ends ${endsIn}.`;
+        message = `Courtesy access removed. They have no paid access, so their Plex access ends ${endsIn}.`;
       } else {
-        message = `Courtesy access removed. Their ${serverLabel} access is unchanged.`;
+        message = 'Courtesy access removed. Their Plex access is unchanged.';
       }
     }
 
@@ -1673,14 +1694,7 @@ router.post(
         plexEmail: freshDonor?.plexEmail,
       });
 
-      // Plex identity data is only reconciled against Plex. With another
-      // media server active, keep it (it is needed to revoke Plex access and
-      // if the admin switches back).
-      if (
-        plexService.requiresAccountLink() &&
-        freshDonor &&
-        (freshDonor.plexAccountId || freshDonor.plexEmail)
-      ) {
+      if (freshDonor && (freshDonor.plexAccountId || freshDonor.plexEmail)) {
         try {
           logger.info('[REFRESH DEBUG] Fetching current Plex shares...');
           const plexResult = await plexService.getCurrentPlexShares();
@@ -1799,16 +1813,6 @@ router.post(
       inviteResult = await createTrialExtensionInvite(updated);
     }
 
-    // When Silo emailed the invite, the trial email leaves the link out so
-    // the member gets one invite link.
-    const siloEmailedInvite =
-      inviteResult &&
-      inviteResult.inviteDelivery === 'server' &&
-      !plexService.sendsOwnInviteEmail();
-    // The trial email is how Member Hub delivers this invite.
-    const trialEmailDeliversInvite =
-      inviteResult && inviteResult.inviteDelivery === 'trial_email';
-
     let emailResult = { sent: false, skipped: false, error: null };
     if (updated && updated.email) {
       try {
@@ -1818,17 +1822,11 @@ router.post(
           accessExpiresAt: updated.accessExpiresAt,
           extensionDays: days,
           inviteUrl:
-            !siloEmailedInvite &&
-            inviteResult &&
-            inviteResult.invite &&
-            inviteResult.invite.inviteUrl
+            inviteResult && inviteResult.invite && inviteResult.invite.inviteUrl
               ? inviteResult.invite.inviteUrl
               : null,
         });
         emailResult = { sent: true, skipped: false, error: null };
-        if (trialEmailDeliversInvite) {
-          recordInviteDelivery(inviteResult.invite.id, { deliveredBy: 'member_hub', markSent: true });
-        }
         logEvent('donor.trial.extended_email.sent', {
           donorId: donor.id,
           accessExpiresAt: updated && updated.accessExpiresAt,
@@ -1850,12 +1848,6 @@ router.post(
           donorId: donor.id,
           error: emailResult.error,
         });
-        if (trialEmailDeliversInvite) {
-          recordInviteDelivery(inviteResult.invite.id, {
-            deliveredBy: 'none',
-            error: emailResult.error,
-          });
-        }
       }
     } else {
       emailResult = {
@@ -1893,15 +1885,7 @@ router.post(
     ];
     if (reactivated) {
       if (inviteResult && inviteResult.status === 'created') {
-        if (plexService.sendsOwnInviteEmail()) {
-          messageParts.push('Plex invite resent.');
-        } else if (siloEmailedInvite) {
-          messageParts.push(`${plexService.getProviderInfo().label} emailed the invite.`);
-        } else if (trialEmailDeliversInvite && emailResult.sent) {
-          messageParts.push(`${getBranding().brandName} emailed the invite link.`);
-        } else {
-          messageParts.push(`${plexService.getProviderInfo().label} invite created.`);
-        }
+        messageParts.push('Plex invite resent.');
       } else if (inviteResult && inviteResult.status === 'skipped') {
         if (inviteResult.reason === 'already_shared') {
           messageParts.push('Plex access is already active.');
@@ -1962,7 +1946,6 @@ router.get(
     const settings = settingsStore.maskSettings(settingsStore.getSettings());
     res.json({
       settings,
-      mediaServer: plexService.getProviderInfo(),
       csrfToken: res.locals.csrfToken,
     });
   })
@@ -2054,14 +2037,7 @@ router.post(
           settingsStore.getGroup(group),
           testedConfig
         );
-        result = await plexProvider.verifyConnection(testedConfig);
-      } else if (group === 'silo') {
-        testedConfig = settingsStore.previewGroup('silo', overrides);
-        testedSavedSettings = settingsGroupsEqual(
-          settingsStore.getGroup(group),
-          testedConfig
-        );
-        result = await siloProvider.verifyConnection(testedConfig);
+        result = await plexService.verifyConnection(testedConfig);
       }
 
       logger.info(`Verified ${group} settings`);
@@ -2347,59 +2323,16 @@ router.post(
   })
 );
 
-function sendMoveError(res, err) {
-  const status = err && Number.isInteger(err.statusCode) ? err.statusCode : 500;
-  if (status >= 500 && status !== 502) {
-    logger.error('Member move failed', err && err.message);
-  }
-  return res.status(status).json({
-    error: (err && err.message) || 'Failed to move members',
-    csrfToken: res.locals.csrfToken,
-  });
-}
-
-// Preview who a move would invite, without changing anything.
-router.get(
-  '/media-server/move',
-  requireAdmin,
-  asyncHandler(async (req, res) => {
-    try {
-      const preview = await mediaMigration.previewMove(req.query.target);
-      return res.json({ ...preview, csrfToken: res.locals.csrfToken });
-    } catch (err) {
-      return sendMoveError(res, err);
-    }
-  })
-);
-
-// Make the target server active and invite members who are not on it yet.
-router.post(
-  '/media-server/move',
-  requireAdmin,
-  asyncHandler(async (req, res) => {
-    try {
-      const body = req.body || {};
-      const summary = await mediaMigration.runMove(body.target, { donorIds: body.donorIds });
-      return res.json({
-        summary,
-        mediaServer: plexService.getProviderInfo(),
-        csrfToken: res.locals.csrfToken,
-      });
-    } catch (err) {
-      return sendMoveError(res, err);
-    }
-  })
-);
-
 // --- Media libraries -------------------------------------------------------
 
-function parseLibraryProvider(value) {
-  const id = String(value || '').trim().toLowerCase();
-  return plexService.getProviderById(id) ? id : null;
+// Plex is the only media server; the provider parameter is kept for the
+// browser and anything else is rejected.
+function isPlexProvider(value) {
+  return String(value || '').trim().toLowerCase() === 'plex';
 }
 
-function catalogWithCounts(providerId, catalog) {
-  const counts = memberLibraries.countMembersByLibrary(providerId);
+function catalogWithCounts(catalog) {
+  const counts = memberLibraries.countMembersByLibrary();
   return catalog.map((lib) => ({ ...lib, members: counts[lib.id] || 0 }));
 }
 
@@ -2409,21 +2342,20 @@ router.get(
   '/media-server/libraries',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const providerId = parseLibraryProvider(req.query.provider || plexService.getProviderId());
-    if (!providerId) {
-      return res.status(400).json({ error: 'Choose plex or silo.', csrfToken: res.locals.csrfToken });
+    if (!isPlexProvider(req.query.provider || 'plex')) {
+      return res.status(400).json({ error: 'Unknown media server.', csrfToken: res.locals.csrfToken });
     }
     let catalog;
     let warning = null;
     try {
-      catalog = await memberLibraries.refreshCatalog(providerId);
+      catalog = await memberLibraries.refreshCatalog();
     } catch (err) {
-      catalog = memberLibraries.getCatalog(providerId);
+      catalog = memberLibraries.getCatalog();
       warning = `Could not load libraries from the server: ${(err && err.message) || 'unknown error'}`;
     }
     return res.json({
-      provider: providerId,
-      catalog: catalogWithCounts(providerId, catalog),
+      provider: 'plex',
+      catalog: catalogWithCounts(catalog),
       warning,
       csrfToken: res.locals.csrfToken,
     });
@@ -2435,12 +2367,14 @@ router.put(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const body = req.body || {};
-    const providerId = parseLibraryProvider(body.provider);
-    if (!providerId || !body.visibility || typeof body.visibility !== 'object') {
+    if (!body.provider || !body.visibility || typeof body.visibility !== 'object') {
       return res.status(400).json({ error: 'Send a provider and visibility map.', csrfToken: res.locals.csrfToken });
     }
-    const catalog = memberLibraries.setVisibility(providerId, body.visibility);
-    const counts = memberLibraries.countMembersByLibrary(providerId);
+    if (!isPlexProvider(body.provider)) {
+      return res.status(400).json({ error: 'Unknown media server.', csrfToken: res.locals.csrfToken });
+    }
+    const catalog = memberLibraries.setVisibility(body.visibility);
+    const counts = memberLibraries.countMembersByLibrary();
     // Hiding a library never takes it from members who already picked it.
     const stillHeldBy = {};
     catalog.forEach((lib) => {
@@ -2448,10 +2382,10 @@ router.put(
         stillHeldBy[lib.id] = counts[lib.id];
       }
     });
-    logEvent('media_server.libraries.visibility', { provider: providerId, visibility: body.visibility });
+    logEvent('media_server.libraries.visibility', { provider: 'plex', visibility: body.visibility });
     return res.json({
-      provider: providerId,
-      catalog: catalogWithCounts(providerId, catalog),
+      provider: 'plex',
+      catalog: catalogWithCounts(catalog),
       stillHeldBy,
       csrfToken: res.locals.csrfToken,
     });
@@ -2466,12 +2400,10 @@ router.get(
     if (!donor) {
       return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
     }
-    const providerId = plexService.getProviderId();
     return res.json({
-      provider: providerId,
-      canChangeLater: plexService.canChangeLibrariesLater(providerId),
-      chosen: memberLibraries.hasChosen(donor, providerId),
-      options: await memberLibraries.getMemberLibraryOptions(donor, providerId, { includeHidden: true }),
+      provider: 'plex',
+      chosen: memberLibraries.hasChosen(donor),
+      options: await memberLibraries.getMemberLibraryOptions(donor, { includeHidden: true }),
       csrfToken: res.locals.csrfToken,
     });
   })
@@ -2485,13 +2417,12 @@ router.put(
     if (!donor) {
       return res.status(404).json({ error: 'Subscriber not found', csrfToken: res.locals.csrfToken });
     }
-    const providerId = plexService.getProviderId();
     // A member held back until they chose gets their invite once the admin
     // chooses for them.
-    const wasWaiting = memberLibraries.needsLibraryChoice(donor, providerId);
+    const wasWaiting = memberLibraries.needsLibraryChoice(donor);
     let saved;
     try {
-      saved = memberLibraries.saveMemberPicks(donor, providerId, req.body && req.body.libraryIds, {
+      saved = memberLibraries.saveMemberPicks(donor, req.body && req.body.libraryIds, {
         byAdmin: true,
       });
     } catch (err) {
@@ -2500,47 +2431,23 @@ router.put(
       }
       throw err;
     }
-    logEvent('donor.libraries.updated', { donorId: donor.id, provider: providerId, by: 'admin' });
+    logEvent('donor.libraries.updated', { donorId: donor.id, provider: 'plex', by: 'admin' });
 
-    let applied = false;
     let invited = false;
     let message = 'Saved. Applies when their invite is created.';
     if (wasWaiting) {
       invited = (await memberInvites.inviteMemberIfReady(saved)).invited;
       if (invited) message = 'Saved. Their invite is on its way.';
-    } else if (plexService.canChangeLibrariesLater(providerId)) {
-      try {
-        const result = await plexService
-          .getProviderById(providerId)
-          .setUserLibraries(memberInvites.serverIdentity(saved), saved.librarySelection[providerId]);
-        if (result.success) {
-          applied = true;
-          message = 'Saved and applied to their Silo account.';
-        } else if (result.notManaged) {
-          return res.status(409).json({
-            error: 'That Silo account is an administrator; change its libraries in Silo.',
-            csrfToken: res.locals.csrfToken,
-          });
-        } else if (memberInvites.hasServerAccessOrInvite(saved)) {
-          message = 'Saved. Their Silo account does not exist yet; save again after they accept their invite.';
-        }
-      } catch (err) {
-        logger.warn('Failed to apply member libraries on Silo', { donorId: donor.id, error: err && err.message });
-        return res.status(502).json({
-          error: `Saved, but Silo could not be updated (${(err && err.message) || 'unknown error'}). Save again to retry.`,
-          csrfToken: res.locals.csrfToken,
-        });
-      }
     } else if (memberInvites.hasServerAccessOrInvite(saved)) {
       message = 'Saved. Plex libraries are fixed once an invite exists; this applies to their next invite.';
     }
 
     return res.json({
-      applied,
+      applied: false,
       invited,
       message,
       chosen: true,
-      options: await memberLibraries.getMemberLibraryOptions(saved, providerId, { includeHidden: true }),
+      options: await memberLibraries.getMemberLibraryOptions(saved, { includeHidden: true }),
       csrfToken: res.locals.csrfToken,
     });
   })
@@ -2560,15 +2467,13 @@ router.post(
       return res.status(400).json({ error: 'Subscriber is missing email' });
     }
 
-    const serverLabel = plexService.getProviderInfo().label;
-    // Plex emails its own accept link; for other servers Member Hub sent it.
-    const alreadyPendingMessage = plexService.sendsOwnInviteEmail()
-      ? `A ${serverLabel} invite is already pending for this user. ${serverLabel} will send them an email with the accept link.`
-      : `A ${serverLabel} invite is already pending for this user, so a new one was not sent. They can accept it from the link in their invite email.`;
+    // Plex emails its own accept link.
+    const alreadyPendingMessage =
+      'A Plex invite is already pending for this user. Plex will send them an email with the accept link.';
 
     if (!plexService.isConfigured()) {
       return res.status(400).json({
-        error: `Configure ${serverLabel} settings before sending invites.`,
+        error: 'Configure Plex settings before sending invites.',
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2576,7 +2481,7 @@ router.post(
     const normalizedStatus = normalizeValue(donor.status || '');
     if (!hasAccessEntitlement(donor)) {
       return res.status(403).json({
-        error: `Only subscribers with paid, trial, or courtesy access can receive ${serverLabel} invites (current status: ${normalizedStatus || 'unknown'}).`,
+        error: `Only subscribers with paid, trial, or courtesy access can receive Plex invites (current status: ${normalizedStatus || 'unknown'}).`,
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2588,7 +2493,7 @@ router.post(
 
     if (annotatedForCheck.plexShared) {
       return res.status(400).json({
-        error: `User already has ${serverLabel} access.`,
+        error: 'User already has Plex access.',
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2618,7 +2523,7 @@ router.post(
         email: donor.email,
         friendlyName: donor.name || donor.email,
         invitedId: donor.plexAccountId || undefined,
-        ...(await memberLibraries.inviteLibraryFields(donor, plexService.getProviderId())),
+        ...(await memberLibraries.inviteLibraryFields(donor)),
       });
     } catch (err) {
       logger.error('Failed to create Plex invite for donor', {
@@ -2651,7 +2556,7 @@ router.post(
         ...inviteEmailDiagnostics,
       });
       return res.status(502).json({
-        error: err && err.message ? `${serverLabel} invite failed: ${err.message}` : `Failed to create ${serverLabel} invite`,
+        error: err && err.message ? `Plex invite failed: ${err.message}` : 'Failed to create Plex invite',
         csrfToken: res.locals.csrfToken,
       });
     }
@@ -2670,25 +2575,8 @@ router.post(
       expiresAt: (plexInvite && plexInvite.expiresAt) || null,
     });
 
-    const delivery = await deliverInviteEmail({
-      inviteId: inviteRecord.id,
-      providerId: plexService.getProviderId(),
-      created: plexInvite,
-      sendOwnEmail: plexService.sendsOwnInviteEmail()
-        ? null
-        : () => emailInviteLinkOrThrow(donor, inviteRecord, { serverLabel }),
-    });
-    const inviteEmailError = delivery.error;
-    if (inviteEmailError) {
-      logger.warn(`Failed to email ${serverLabel} invite link`, {
-        donorId: donor.id,
-        error: inviteEmailError,
-      });
-    }
-    const serverEmailedInvite =
-      delivery.deliveredBy === 'server' && !plexService.sendsOwnInviteEmail();
-    const memberHubEmailedInvite =
-      delivery.deliveredBy === 'member_hub' && plexService.getProviderId() === 'silo';
+    // Plex emails its own invites.
+    await deliverInviteEmail({ inviteId: inviteRecord.id, sendOwnEmail: null });
 
     logEvent('plex.invite.admin_sent', {
       donorId: donor.id,
@@ -2709,13 +2597,7 @@ router.post(
     res.json({
       invite: inviteRecord,
       donor: annotatedDonor,
-      message: inviteEmailError
-        ? `${serverLabel} invite created for ${donor.email}, but the email could not be sent: ${inviteEmailError}`
-        : serverEmailedInvite
-          ? `${serverLabel} emailed the invite to ${donor.email}.`
-          : memberHubEmailedInvite
-            ? `${getBranding().brandName} emailed the invite to ${donor.email}.`
-            : `${serverLabel} invite created for ${donor.email}.`,
+      message: `Plex invite created for ${donor.email}.`,
       plex: {
         configured: refreshedPlexContext.configured,
         error: refreshedPlexContext.error,
@@ -3202,48 +3084,6 @@ router.delete(
   })
 );
 
-function describeAdminResend(result) {
-  const label = plexService.getProviderInfo().label;
-  const { outcome, deliveredBy, error, email } = result;
-  if (outcome === 'already_has_access') {
-    return { status: 409, message: `This member already has ${label} access.` };
-  }
-  if (outcome === 'unreachable') {
-    return {
-      status: 502,
-      message: `Couldn't reach ${label}. Nothing was sent; try again shortly.`,
-    };
-  }
-  if (outcome === 'reissued' && deliveredBy === 'none' && !error) {
-    // Silo re-enabled the member's existing account instead of inviting them.
-    return {
-      status: 200,
-      message: `${label} re-enabled this member's existing account; no invite was needed.`,
-    };
-  }
-  if (outcome === 'resent' || outcome === 'reissued') {
-    if (error || deliveredBy === 'none') {
-      return {
-        status: 502,
-        message: `A new invite link was created, but the email could not be sent: ${error || 'unknown error'}`,
-      };
-    }
-    const sender = deliveredBy === 'server' ? label : getBranding().brandName;
-    const prefix =
-      outcome === 'reissued'
-        ? 'The old invite was no longer valid, so a new one was created. '
-        : '';
-    return {
-      status: 200,
-      message: `${prefix}${sender} emailed a new invite link to ${email}.`,
-    };
-  }
-  if (outcome === 'no_invite') {
-    return { status: 400, message: 'No active invite to resend.' };
-  }
-  throw new Error(`Unexpected invite resend outcome: ${outcome}`);
-}
-
 router.post(
   '/subscribers/:id/email',
   requireAdmin,
@@ -3256,38 +3096,15 @@ router.post(
 
     const invite = getLatestActiveInviteForDonor(donor.id);
 
-    if (plexService.getProviderId() === 'silo') {
-      if (!invite) {
-        return res.status(400).json({ error: 'No active invite to resend.' });
-      }
-      if (siloProvider.isSiloInviteId(invite.plexInviteId)) {
-        const result = await resendSiloInvite(donor, { actor: 'admin' });
-        const { status, message } = describeAdminResend(result);
-        const ok = status === 200;
-        const payload = {
-          success: ok,
-          outcome: result.outcome,
-          message,
-          csrfToken: res.locals.csrfToken,
-        };
-        if (!ok) {
-          payload.error = message;
-        }
-        return res.status(status).json(payload);
-      }
-    }
-
     if (!invite || !invite.inviteUrl) {
       return res.status(400).json({ error: 'No active invite to email' });
     }
 
     await emailService.sendInviteEmail({
       to: invite.recipientEmail || donor.email,
-      username: invite.recipientEmail || donor.email,
       inviteUrl: invite.inviteUrl,
       name: donor.name,
       subscriptionId: donor.subscriptionId,
-      comingFromPlex: isComingFromPlex(donor),
     });
     markInviteEmailSent(invite.id);
     logEvent('invite.resent', { donorId: donor.id, inviteId: invite.id });
@@ -3345,23 +3162,36 @@ router.post(
         message = plexResult.reason || 'Unable to revoke access for this subscriber.';
       }
 
-      return res.status(400).json({ error: message });
+      return res.status(400).json({
+        error: withFriendsListCheckFailure(message, plexResult),
+        ...unfriendOutcome(plexResult),
+      });
     }
 
     const { donors, plexContext } = await buildDonorListWithPlex();
     const updatedDonor = donors.find((item) => item.id === donor.id) || null;
 
-    const messageParts = [];
-    if (invite) {
-      messageParts.push('Invite revoked');
-    }
-    if (plexResult && plexResult.success) {
-      messageParts.push('Plex access revoked');
+    const plexRevoked = Boolean(plexResult && plexResult.success);
+    let message;
+    if (plexRevoked && plexResult.unfriendError) {
+      message = `${invite ? 'Invite revoked. ' : ''}${unfriendFailedMessage(plexResult.unfriendError)}`;
+    } else if (!plexRevoked && plexResult && plexResult.unfriendError) {
+      message = withFriendsListCheckFailure('Invite revoked', plexResult);
+    } else {
+      const messageParts = [];
+      if (invite) {
+        messageParts.push('Invite revoked');
+      }
+      if (plexRevoked) {
+        messageParts.push('Plex access revoked');
+      }
+      message = messageParts.length > 0 ? `${messageParts.join(' and ')}.` : undefined;
     }
 
     res.json({
-      success: Boolean(invite || (plexResult && plexResult.success)),
-      message: messageParts.length > 0 ? `${messageParts.join(' and ')}.` : undefined,
+      success: Boolean(invite || plexRevoked),
+      message,
+      ...unfriendOutcome(plexResult),
       donor: updatedDonor,
       plex: {
         configured: plexContext.configured,
@@ -3398,7 +3228,10 @@ router.post(
       }
 
       const status = plexResult && plexResult.skipped ? 400 : 502;
-      return res.status(status).json({ error: message });
+      return res.status(status).json({
+        error: withFriendsListCheckFailure(message, plexResult),
+        ...unfriendOutcome(plexResult),
+      });
     }
 
     const { donors, plexContext } = await buildDonorListWithPlex();
@@ -3406,7 +3239,10 @@ router.post(
 
     res.json({
       success: true,
-      message: 'Plex access revoked.',
+      message: plexResult.unfriendError
+        ? unfriendFailedMessage(plexResult.unfriendError)
+        : 'Plex access revoked.',
+      ...unfriendOutcome(plexResult),
       donor: updatedDonor,
       plex: {
         configured: plexContext.configured,

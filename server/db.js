@@ -307,10 +307,9 @@ function ensureDonorLibrarySelectionColumn() {
 }
 
 /**
- * `ready_email_sent_at` records the "You're all set" email sent once a member
- * has created their Silo account (services/silo-ready.js). Invites that exist
- * when the column is added are marked sent, so members who joined before the
- * email existed are never sent it.
+ * `ready_email_sent_at` recorded the "You're all set" email of the former
+ * Silo integration. The column is kept so the schema is never rolled back.
+ * Invites that exist when the column is added are marked sent.
  */
 function ensureInviteReadyEmailColumn() {
   const columns = db.prepare("PRAGMA table_info('invites')").all();
@@ -340,6 +339,97 @@ function ensureInviteDeliveryColumns() {
     )
   `);
 }
+
+const SILO_HEALTH_KEYS = ['siloStatus', 'siloTestedAt', 'siloMessage'];
+
+function parseJsonOrNull(value) {
+  try {
+    return JSON.parse(value);
+  } catch (err) {
+    return null;
+  }
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Returns the selection without its Silo picks, or null when it has none. */
+function withoutSiloPicks(selection) {
+  if (!isPlainObject(selection)) {
+    return null;
+  }
+  let changed = false;
+  const stripped = { ...selection };
+  if (Object.prototype.hasOwnProperty.call(stripped, 'silo')) {
+    delete stripped.silo;
+    changed = true;
+  }
+  for (const key of ['grants', 'chosenAt']) {
+    const nested = stripped[key];
+    if (isPlainObject(nested) && Object.prototype.hasOwnProperty.call(nested, 'silo')) {
+      const rest = { ...nested };
+      delete rest.silo;
+      stripped[key] = rest;
+      changed = true;
+    }
+  }
+  return changed ? stripped : null;
+}
+
+/**
+ * Member Hub no longer supports Silo. Installs that used it are cleaned on
+ * startup: Silo account ids and invites are cleared (invites are revoked and
+ * kept for history), the stored provider choice and Silo settings are removed
+ * so the app falls back to Plex, and Silo library picks are dropped. Safe to
+ * run on every startup; a clean database is left unchanged.
+ */
+const removeSiloData = db.transaction(() => {
+  db.exec(`
+    UPDATE donors SET plex_account_id = NULL WHERE plex_account_id LIKE 'silo:%';
+
+    UPDATE invites SET revoked_at = CURRENT_TIMESTAMP
+     WHERE plex_invite_id LIKE 'silo-invite:%' AND revoked_at IS NULL;
+
+    UPDATE invites
+       SET plex_account_id = CASE
+             WHEN plex_account_id LIKE 'silo:%' THEN NULL
+             ELSE plex_account_id
+           END,
+           plex_invite_id = NULL,
+           plex_invite_url = NULL,
+           plex_invite_status = NULL
+     WHERE plex_invite_id LIKE 'silo-invite:%';
+
+    DELETE FROM settings WHERE key IN ('silo', 'mediaServer');
+  `);
+
+  const health = db.prepare("SELECT value FROM settings WHERE key = 'health'").get();
+  const healthValues = health ? parseJsonOrNull(health.value) : null;
+  if (isPlainObject(healthValues) && SILO_HEALTH_KEYS.some((key) => key in healthValues)) {
+    SILO_HEALTH_KEYS.forEach((key) => delete healthValues[key]);
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'health'").run(
+      JSON.stringify(healthValues)
+    );
+  }
+
+  // A very old database can still lack this column at this point.
+  const donorColumns = db.prepare("PRAGMA table_info('donors')").all();
+  if (!donorColumns.some((column) => column.name === 'library_selection')) {
+    return;
+  }
+  const updateSelection = db.prepare('UPDATE donors SET library_selection = ? WHERE id = ?');
+  db.prepare(
+    "SELECT id, library_selection FROM donors WHERE library_selection LIKE '%\"silo\"%'"
+  )
+    .all()
+    .forEach((row) => {
+      const stripped = withoutSiloPicks(parseJsonOrNull(row.library_selection));
+      if (stripped) {
+        updateSelection.run(JSON.stringify(stripped), row.id);
+      }
+    });
+});
 
 function ensureProspectsTableColumns() {
   const columns = db.prepare("PRAGMA table_info('prospects')").all();
@@ -574,10 +664,32 @@ function ensureDonorSubscriptionOptional() {
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
+    `);
 
-      INSERT INTO donors_new (id, email, name, paypal_subscription_id, status, last_payment_at, access_expires_at, password_hash, plex_account_id, plex_email, email_verified_at, created_at, updated_at)
-        SELECT id, email, name, paypal_subscription_id, status, last_payment_at, access_expires_at, password_hash, plex_account_id, plex_email, email_verified_at, created_at, updated_at
-        FROM donors;
+    // Carry over every column other migrations have added, with its data,
+    // so the rebuild never drops one.
+    const quote = (name) => `"${String(name).replace(/"/g, '""')}"`;
+    const rebuilt = new Set(
+      db.prepare("PRAGMA table_info('donors_new')").all().map((column) => column.name)
+    );
+    for (const column of columns) {
+      if (rebuilt.has(column.name)) continue;
+      const hasDefault = column.dflt_value !== null && column.dflt_value !== undefined;
+      db.exec(
+        `ALTER TABLE donors_new ADD COLUMN ${quote(column.name)} ${column.type || ''}` +
+          (column.notnull && hasDefault ? ' NOT NULL' : '') +
+          (hasDefault ? ` DEFAULT ${column.dflt_value}` : '')
+      );
+      rebuilt.add(column.name);
+    }
+    const copied = columns
+      .map((column) => column.name)
+      .filter((name) => rebuilt.has(name))
+      .map(quote)
+      .join(', ');
+
+    db.exec(`
+      INSERT INTO donors_new (${copied}) SELECT ${copied} FROM donors;
 
       DROP TABLE donors;
 
@@ -682,6 +794,7 @@ ensureInviteLinkExpirationColumns();
 ensureInvitePlexColumns();
 ensureInviteReadyEmailColumn();
 ensureInviteDeliveryColumns();
+removeSiloData();
 ensureSupportTables();
 
 /**
@@ -1034,20 +1147,6 @@ const statements = {
          email_sent_at = CASE WHEN @markSent = 1 THEN CURRENT_TIMESTAMP ELSE email_sent_at END
      WHERE id = @id`
   ),
-  updateInviteLink: db.prepare(
-    `UPDATE invites
-     SET plex_invite_url = @inviteUrl,
-         expires_at = @expiresAt
-     WHERE id = @id`
-  ),
-  insertInviteResend: db.prepare(
-    'INSERT INTO invite_resends (donor_id, created_at) VALUES (?, ?)'
-  ),
-  listInviteResendsSince: db.prepare(
-    `SELECT created_at FROM invite_resends
-     WHERE donor_id = ? AND created_at >= ?
-     ORDER BY created_at DESC, id DESC`
-  ),
   updateInviteEmailSent: db.prepare(
     `UPDATE invites
      SET email_sent_at = CURRENT_TIMESTAMP
@@ -1075,17 +1174,6 @@ const statements = {
      WHERE id = @id`
   ),
   getInviteById: db.prepare('SELECT * FROM invites WHERE id = ?'),
-  listInvitesAwaitingReadyEmail: db.prepare(
-    `SELECT * FROM invites
-     WHERE plex_invite_id LIKE 'silo-invite:%'
-       AND revoked_at IS NULL
-       AND ready_email_sent_at IS NULL
-       AND created_at >= datetime('now', '-30 days')
-     ORDER BY id`
-  ),
-  updateInviteReadyEmailSent: db.prepare(
-    `UPDATE invites SET ready_email_sent_at = CURRENT_TIMESTAMP WHERE id = ?`
-  ),
   getLatestInviteForDonor: db.prepare(
     `SELECT * FROM invites
      WHERE donor_id = ?
@@ -1889,15 +1977,6 @@ function getInviteById(inviteId) {
   return mapInvite(statements.getInviteById.get(inviteId));
 }
 
-/** Silo invites from the last 30 days still waiting for the "all set" email. */
-function listInvitesAwaitingReadyEmail() {
-  return statements.listInvitesAwaitingReadyEmail.all().map(mapInvite);
-}
-
-function markInviteReadyEmailSent(inviteId) {
-  statements.updateInviteReadyEmailSent.run(inviteId);
-}
-
 function markInviteEmailSent(inviteId) {
   statements.updateInviteEmailSent.run(inviteId);
   return mapInvite(statements.getInviteById.get(inviteId));
@@ -1914,25 +1993,6 @@ function recordInviteDelivery(
     markSent: markSent ? 1 : 0,
   });
   return mapInvite(statements.getInviteById.get(inviteId));
-}
-
-function updateInviteLink(inviteId, { inviteUrl, expiresAt = null } = {}) {
-  statements.updateInviteLink.run({
-    id: inviteId,
-    inviteUrl,
-    expiresAt: expiresAt || null,
-  });
-  return mapInvite(statements.getInviteById.get(inviteId));
-}
-
-function recordInviteResend(donorId) {
-  statements.insertInviteResend.run(donorId, new Date().toISOString());
-}
-
-function listInviteResendsSince(donorId, sinceIso) {
-  return statements.listInviteResendsSince
-    .all(donorId, sinceIso)
-    .map((row) => row.created_at);
 }
 
 function revokeInvite(inviteId) {
@@ -2980,13 +3040,8 @@ module.exports = {
   createInvite,
   markInviteEmailSent,
   recordInviteDelivery,
-  updateInviteLink,
-  recordInviteResend,
-  listInviteResendsSince,
   revokeInvite,
   getInviteById,
-  listInvitesAwaitingReadyEmail,
-  markInviteReadyEmailSent,
   markPlexRevoked,
   getLatestInviteForDonor,
   getLatestActiveInviteForDonor,

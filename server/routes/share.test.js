@@ -494,7 +494,7 @@ test('share signup page presents one six-step onboarding journey', () => {
   assert.match(html, /id="libraries-continue" class="cta-button" type="button" disabled>Continue</);
   assert.match(html, /Choose at least one library\./);
   assert.match(html, /id="libraries-status" class="status-text" role="status"/);
-  assert.match(html, /\/library-picker\.js\?v=libraries-20261203/);
+  assert.match(html, /\/library-picker\.js\?v=plex-only-20261218/);
   assert.match(html, /\/api\/share\/\$\{encodeURIComponent\(state\.token\)\}\/libraries/);
   assert.match(
     html,
@@ -546,7 +546,7 @@ test('share onboarding resolves the next required supporter step', () => {
     renderer.resolveJourneyStep({ ...base, normalizedStatus: 'pending' }),
     'activate'
   );
-  const choose = { needsChoice: true, canChangeLater: true };
+  const choose = { needsChoice: true };
   assert.equal(
     renderer.resolveJourneyStep({ ...base, normalizedStatus: 'pending', libraries: choose }),
     'libraries'
@@ -575,7 +575,7 @@ test('share onboarding resolves the next required supporter step', () => {
     renderer.resolveJourneyStep({
       ...base,
       normalizedStatus: 'pending',
-      libraries: { needsChoice: false, canChangeLater: false },
+      libraries: { needsChoice: false },
     }),
     'activate'
   );
@@ -1859,7 +1859,7 @@ test('share setup lists and saves library picks with the share session token', {
   const auth = { Authorization: `Bearer ${shareLink.sessionToken}` };
 
   const view = await requestJson(server, 'GET', `/share/${shareLink.token}`);
-  assert.deepEqual(view.body.libraries, { needsChoice: true, canChangeLater: false });
+  assert.deepEqual(view.body.libraries, { needsChoice: true });
 
   const anonymous = await requestJson(server, 'GET', `/share/${shareLink.token}/libraries`);
   assert.equal(anonymous.status, 401);

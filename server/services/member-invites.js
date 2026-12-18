@@ -11,7 +11,7 @@
  * same code those paths use once they have.
  */
 
-const mediaServer = require('./media-server');
+const plexService = require('./plex');
 const memberLibraries = require('./member-libraries');
 const logger = require('../utils/logger');
 const { getDonorById, listInvitesForDonor } = require('../db');
@@ -24,19 +24,11 @@ function hasServerAccessOrInvite(donor) {
   return Boolean(donor.hadPreexistingAccess) || listInvitesForDonor(donor.id).length > 0;
 }
 
-function serverIdentity(donor) {
-  return {
-    email: donor.email,
-    emails: [donor.plexEmail].filter(Boolean),
-    plexAccountId: donor.plexAccountId,
-  };
-}
-
-/** True when the active server already has a share or account for the member. */
+/** True when the Plex server already shares libraries with the member. */
 async function isOnServer(donor) {
   try {
-    const result = await mediaServer.getCurrentPlexShares();
-    return Boolean(result && result.success && mediaServer.checkDonorHasPlexShare(donor, result.shares));
+    const result = await plexService.getCurrentPlexShares();
+    return Boolean(result && result.success && plexService.checkDonorHasPlexShare(donor, result.shares));
   } catch (err) {
     return false;
   }
@@ -71,64 +63,25 @@ async function inviteMemberIfReady(donor) {
   }
 }
 
-/**
- * Members who were on Silo before this feature have no stored picks. Their
- * current Silo libraries become their picks the first time they look, so the
- * portal shows what they really have.
- */
-async function adoptCurrentSiloLibraries(donor, providerId) {
-  if (
-    providerId !== 'silo' ||
-    memberLibraries.hasChosen(donor, providerId) ||
-    !hasServerAccessOrInvite(donor)
-  ) {
-    return donor;
-  }
-  try {
-    const provider = mediaServer.getProviderById('silo');
-    const current = await provider.getUserLibraries(serverIdentity(donor));
-    if (current === undefined) return donor; // no account yet
-    const catalog = await memberLibraries.ensureCatalog(providerId);
-    const known = new Set(catalog.map((lib) => lib.id));
-    const ids = current === null ? catalog.map((lib) => lib.id) : current.filter((id) => known.has(id));
-    if (!ids.length) return donor;
-    return memberLibraries.saveMemberPicks(donor, providerId, ids, { adopt: true });
-  } catch (err) {
-    logger.warn('Could not read the member’s current Silo libraries', {
-      donorId: donor.id,
-      error: err && err.message,
-    });
-    return donor;
-  }
-}
-
-/** The member's library view: { provider, canChangeLater, needsChoice, locked, options }. */
+/** The member's library view: { provider, needsChoice, locked, chosen, options }. */
 async function getLibraryView(donorInput) {
-  const providerId = mediaServer.getProviderId();
-  let donor = getDonorById(donorInput.id) || donorInput;
-  donor = await adoptCurrentSiloLibraries(donor, providerId);
-  const canChangeLater = mediaServer.canChangeLibrariesLater(providerId);
-  const options = await memberLibraries.getMemberLibraryOptions(donor, providerId);
+  const donor = getDonorById(donorInput.id) || donorInput;
+  const options = await memberLibraries.getMemberLibraryOptions(donor);
   return {
-    provider: providerId,
-    canChangeLater,
-    needsChoice: await memberLibraries.waitsForLibraryChoice(donor, providerId),
-    locked: !canChangeLater && hasServerAccessOrInvite(donor),
-    chosen: memberLibraries.hasChosen(donor, providerId),
+    provider: 'plex',
+    needsChoice: await memberLibraries.waitsForLibraryChoice(donor),
+    locked: hasServerAccessOrInvite(donor),
+    chosen: memberLibraries.hasChosen(donor),
     options,
   };
 }
 
 /** The small summary embedded in dashboard and share responses. */
 async function getLibrarySummary(donor) {
-  const providerId = mediaServer.getProviderId();
   try {
-    return {
-      needsChoice: await memberLibraries.waitsForLibraryChoice(donor, providerId),
-      canChangeLater: mediaServer.canChangeLibrariesLater(providerId),
-    };
+    return { needsChoice: await memberLibraries.waitsForLibraryChoice(donor) };
   } catch (err) {
-    return { needsChoice: false, canChangeLater: mediaServer.canChangeLibrariesLater(providerId) };
+    return { needsChoice: false };
   }
 }
 
@@ -138,75 +91,43 @@ async function getLibrarySummary(donor) {
  * is being held back always has one to choose from by the time this runs.
  */
 function getLibrarySummarySync(donor) {
-  const providerId = mediaServer.getProviderId();
   const needsChoice =
-    memberLibraries.needsLibraryChoice(donor, providerId) &&
-    memberLibraries.getCatalog(providerId).some((lib) => lib.visibility === memberLibraries.AVAILABLE);
-  return { needsChoice, canChangeLater: mediaServer.canChangeLibrariesLater(providerId) };
+    memberLibraries.needsLibraryChoice(donor) &&
+    memberLibraries.getCatalog().some((lib) => lib.visibility === memberLibraries.AVAILABLE);
+  return { needsChoice };
 }
 
 /**
  * Saves a member's picks and acts on them. Returns { status, body } for the
- * route to send: 400 invalid picks, 409 Plex libraries already fixed or a
- * Silo administrator account, 502 Silo unreachable (picks still saved).
+ * route to send: 400 invalid picks, 409 libraries already fixed because the
+ * member has an invite or access.
  */
 async function updateMemberLibraries(donorInput, libraryIds) {
-  const providerId = mediaServer.getProviderId();
   const donor = getDonorById(donorInput.id) || donorInput;
-  const canChangeLater = mediaServer.canChangeLibrariesLater(providerId);
-  const existingAccess = hasServerAccessOrInvite(donor);
 
-  if (existingAccess && !canChangeLater) {
+  if (hasServerAccessOrInvite(donor)) {
     return { status: 409, body: { error: PLEX_LOCKED_MESSAGE } };
   }
 
   let saved;
   try {
-    saved = memberLibraries.saveMemberPicks(donor, providerId, libraryIds);
+    saved = memberLibraries.saveMemberPicks(donor, libraryIds);
   } catch (err) {
     if (err.statusCode === 400) return { status: 400, body: { error: err.message } };
     throw err;
   }
 
-  let applied = false;
-  let invited = false;
+  const result = await inviteMemberIfReady(saved);
+  const invited = result.invited;
   let message = 'Saved.';
-  if (existingAccess) {
-    try {
-      const result = await mediaServer
-        .getProviderById(providerId)
-        .setUserLibraries(serverIdentity(saved), saved.librarySelection[providerId]);
-      if (result.success) {
-        applied = true;
-        message = 'Updated. Changes show up in Silo within a minute.';
-      } else if (result.notManaged) {
-        return { status: 409, body: { error: 'This account is managed in Silo directly; ask us to change its libraries.' } };
-      } else {
-        message =
-          'Saved. If you have not accepted your invite yet, save again after you accept it so these apply.';
-      }
-    } catch (err) {
-      logger.warn('Could not update the member’s Silo libraries', {
-        donorId: saved.id,
-        error: err && err.message,
-      });
-      return {
-        status: 502,
-        body: { error: 'Saved, but Silo could not be reached. Save again in a moment to apply it.' },
-      };
-    }
-  } else {
-    const result = await inviteMemberIfReady(saved);
-    invited = result.invited;
-    if (invited) {
-      message = 'Saved. Your invite is on its way.';
-    } else if (result.reason === 'invite_failed') {
-      message = 'Saved, but your invite could not be created just now. Contact us if it does not arrive.';
-    }
+  if (invited) {
+    message = 'Saved. Your invite is on its way.';
+  } else if (result.reason === 'invite_failed') {
+    message = 'Saved, but your invite could not be created just now. Contact us if it does not arrive.';
   }
 
-  const options = await memberLibraries.getMemberLibraryOptions(saved, providerId);
-  return { status: 200, body: { options, applied, invited, message } };
+  const options = await memberLibraries.getMemberLibraryOptions(saved);
+  return { status: 200, body: { options, applied: false, invited, message } };
 }
 
 module.exports = {
@@ -217,6 +138,5 @@ module.exports = {
   getLibrarySummarySync,
   updateMemberLibraries,
   hasServerAccessOrInvite,
-  serverIdentity,
   PLEX_LOCKED_MESSAGE,
 };

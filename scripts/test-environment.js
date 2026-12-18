@@ -81,7 +81,7 @@ function seedTestSubscribers(dbApi, { donorPassword }) {
     hadPreexistingAccess: true,
   });
 
-  // Sample library catalogs so the library pages render without a real media
+  // A sample library catalog so the library pages render without a real Plex
   // server. The paid supporter has not chosen yet, so they see the setup step.
   const settingsStore = require('../server/state/settings');
   const sampleCatalog = (ids) =>
@@ -94,9 +94,6 @@ function seedTestSubscribers(dbApi, { donorPassword }) {
       { id: ids[5], title: 'Late Night', type: 'movie', visibility: 'hidden' },
     ]);
   settingsStore.updateGroup('plex', { libraryCatalog: sampleCatalog(['1', '2', '3', '4', '5', '6']) });
-  settingsStore.updateGroup('silo', {
-    libraryCatalog: sampleCatalog(['lib_m', 'lib_t', 'lib_a', 'lib_u', 'lib_k', 'lib_n']),
-  });
 
   recordPayment({
     donorId: paid.id,

@@ -1,14 +1,4 @@
 /* Styled confirmation modal (replaces native confirm()). */
-      /* Display name of the media server the admin selected (Plex or Silo). */
-      function serverName() {
-        const provider =
-          typeof state !== 'undefined' &&
-          state &&
-          state.settings &&
-          state.settings.mediaServer &&
-          state.settings.mediaServer.provider;
-        return provider === 'silo' ? 'Silo' : 'Plex';
-      }
       function getBrandName() {
         return window.MemberHubBranding &&
           typeof window.MemberHubBranding.getName === 'function'
@@ -233,7 +223,6 @@
       let selectedDonorId = null;
       const libraryCatalogs = {
         plex: createLibraryCatalogEntry(),
-        silo: createLibraryCatalogEntry(),
       };
       let donorLibrariesState = createDonorLibrariesState(null);
       const LIBRARY_CATALOG_STALE_MS = 60 * 1000;
@@ -1842,42 +1831,8 @@
           smtpConfigured: [smtp.host, smtp.user, smtp.pass, smtp.from].every(
             hasNonEmptyValue
           ),
-          plexConfigured: getActiveMediaServer(nextSettings).configured,
+          plexConfigured: [plex.baseUrl, plex.token].every(hasNonEmptyValue),
         };
-      }
-
-      const MEDIA_SERVER_LABELS = { plex: 'Plex', silo: 'Silo' };
-
-      function getActiveMediaServer(settings) {
-        const nextSettings = settings || {};
-        const mediaServer = nextSettings.mediaServer || {};
-        const id = mediaServer.provider === 'silo' ? 'silo' : 'plex';
-        const group = nextSettings[id] || {};
-        const configured =
-          id === 'silo'
-            ? [group.baseUrl, group.apiKey].every(hasNonEmptyValue)
-            : [group.baseUrl, group.token].every(hasNonEmptyValue);
-        return { id, label: MEDIA_SERVER_LABELS[id], configured };
-      }
-
-      function renderMediaServerForms() {
-        const select = document.getElementById('media-server-provider');
-        const saved = getActiveMediaServer(state.settings || {}).id;
-        const chosen = select && select.value ? select.value : saved;
-        document
-          .querySelectorAll('.settings-form[data-media-provider]')
-          .forEach((form) => {
-            form.hidden = form.dataset.mediaProvider !== chosen;
-          });
-        const help = document.getElementById('media-server-provider-help');
-        if (help) {
-          help.textContent =
-            chosen !== saved
-              ? `Unsaved: ${MEDIA_SERVER_LABELS[saved]} is still active. Configure and test ${MEDIA_SERVER_LABELS[chosen]} below, then save this choice.`
-              : `${MEDIA_SERVER_LABELS[saved]} is active. New invites and revocations use it.`;
-        }
-        maybeLoadVisibleLibraryCatalogs();
-        renderIntegrationIndex();
       }
 
       // --- Library catalog (Integrations) ----------------------------------
@@ -2331,7 +2286,6 @@
           if (donorLibrariesState !== current || current.seq !== seq) return;
           current.data = {
             provider: data && data.provider ? String(data.provider) : '',
-            canChangeLater: Boolean(data && data.canChangeLater),
             chosen: Boolean(data && data.chosen),
             options: normalizeDonorLibraryOptions(data && data.options),
           };
@@ -2398,20 +2352,18 @@
         if (!data.chosen) {
           parts.push(createDonorLibraryNote('info', 'Member hasn\'t chosen yet — using the available defaults.'));
         }
-        if (!data.canChangeLater) {
-          parts.push(
-            createDonorLibraryNote(
-              'lock',
-              'Plex libraries are fixed once an invite exists; changes apply to their next invite.'
-            )
-          );
-        }
+        parts.push(
+          createDonorLibraryNote(
+            'lock',
+            'Plex libraries are fixed once an invite exists; changes apply to their next invite.'
+          )
+        );
 
         if (!data.options.length) {
           parts.push(
             createDonorLibraryNote(
               'library',
-              'No libraries yet. Connect and test the media server in Integrations to load them.'
+              'No libraries yet. Connect and test Plex in Integrations to load them.'
             )
           );
           container.replaceChildren(...parts);
@@ -2544,47 +2496,6 @@
         }
       }
 
-      const serverNameTextCache = new WeakMap();
-
-      /*
-       * Static markup says "Plex". When another media server is active, rewrite
-       * visible text nodes (never the Plex settings form itself). Originals are
-       * remembered so switching back restores the exact copy.
-       */
-      function applyServerNameToStaticText() {
-        if (!document.body || typeof document.createTreeWalker !== 'function') {
-          return;
-        }
-        const label = serverName();
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        let node = walker.nextNode();
-        while (node) {
-          const parent = node.parentElement;
-          if (
-            parent &&
-            !parent.closest(
-              "script, style, [data-media-provider='plex'], [data-keep-server-name], #integration-mediaServer, #media-server-move"
-            )
-          ) {
-            let entry = serverNameTextCache.get(node);
-            if (!entry || node.nodeValue !== entry.written) {
-              entry = /\bPlex\b/.test(node.nodeValue)
-                ? { original: node.nodeValue, written: node.nodeValue }
-                : null;
-            }
-            if (entry) {
-              const next = entry.original.replace(/\bPlex\b/g, label);
-              entry.written = next;
-              serverNameTextCache.set(node, entry);
-              if (node.nodeValue !== next) {
-                node.nodeValue = next;
-              }
-            }
-          }
-          node = walker.nextNode();
-        }
-      }
-
       function formatSystemHealthTime(value) {
         if (!value) {
           return '';
@@ -2646,8 +2557,8 @@
         };
       }
 
-      function renderSystemHealthCard(group, stateEl, configured, healthGroup) {
-        const healthState = getSystemHealthState(healthGroup || group, configured);
+      function renderSystemHealthCard(group, stateEl, configured) {
+        const healthState = getSystemHealthState(group, configured);
         const card = adminSetupChecklist
           ? adminSetupChecklist.querySelector(`[data-health-card='${group}']`)
           : null;
@@ -2706,7 +2617,7 @@
           [app.publicBaseUrl, app.overseerrBaseUrl].some(hasNonEmptyValue),
           [paypal.clientId, paypal.clientSecret, paypal.webhookId, paypal.planId].every(hasNonEmptyValue),
           [smtp.host, smtp.user, smtp.pass, smtp.from].every(hasNonEmptyValue),
-          getActiveMediaServer(nextSettings).configured,
+          [plex.baseUrl, plex.token].every(hasNonEmptyValue),
         ].filter(Boolean).length;
         const missingCount = 4 - configuredCount;
         if (missingCount > 0) {
@@ -2750,21 +2661,12 @@
           'Email delivery is configured for invites and notifications.',
           'Complete SMTP settings so support, invites, and alerts can be delivered.'
         );
-        const activeServer = getActiveMediaServer(settings);
-        const serviceSummaryPlexTitle = document.getElementById(
-          'service-summary-plex-title'
-        );
-        if (serviceSummaryPlexTitle) {
-          serviceSummaryPlexTitle.textContent = activeServer.label;
-        }
         setServiceSummaryCard(
           serviceSummaryPlexState,
           serviceSummaryPlexCopy,
-          activeServer.configured,
-          `${activeServer.label} connection details are saved.`,
-          activeServer.id === 'silo'
-            ? 'Add your Silo server URL and an administrator API key to send invites.'
-            : 'Add your Plex server URL and token to send invites from the dashboard.'
+          [plex.baseUrl, plex.token].every(hasNonEmptyValue),
+          'Plex connection details are saved.',
+          'Add your Plex server URL and token to send invites from the dashboard.'
         );
         updateIntegrationBadge(settings);
         renderIntegrationIndex();
@@ -2780,7 +2682,6 @@
         paypal: () => serviceSummaryPaypalState,
         smtp: () => serviceSummarySmtpState,
         plex: () => serviceSummaryPlexState,
-        silo: () => serviceSummaryPlexState,
       };
       var integrationIndexObserver = null;
 
@@ -2864,11 +2765,9 @@
         serviceSummaryGrid.addEventListener('click', (event) => {
           const card = event.target.closest('[data-integration-jump]');
           if (!card) return;
-          const target =
-            card.dataset.integrationJump === 'media'
-              ? getActiveMediaServer(state.settings || {}).id
-              : card.dataset.integrationJump;
-          scrollToIntegrationSection(document.getElementById(`integration-${target}`));
+          scrollToIntegrationSection(
+            document.getElementById(`integration-${card.dataset.integrationJump}`)
+          );
         });
       }
 
@@ -2877,21 +2776,6 @@
           return;
         }
         const setup = getSetupConfiguration(state.settings || {});
-        const activeServer = getActiveMediaServer(state.settings || {});
-        const mediaCardTitle = document.getElementById('setup-check-plex-title');
-        if (mediaCardTitle) {
-          mediaCardTitle.textContent = `${activeServer.label} invites`;
-        }
-        adminSetupChecklist
-          .querySelectorAll("[data-health-card='plex'] [data-health-open], [data-health-card='plex'] [data-health-test]")
-          .forEach((button) => {
-            if (button.hasAttribute('data-health-open')) {
-              button.dataset.healthOpen = activeServer.id;
-            } else {
-              button.dataset.healthTest = activeServer.id;
-              button.textContent = `Test ${activeServer.label}`;
-            }
-          });
         adminSetupChecklist.classList.remove('hidden');
         adminSetupChecklist.hidden = false;
 
@@ -2914,8 +2798,7 @@
           renderSystemHealthCard(
             'plex',
             setupCheckPlexState,
-            setup.plexConfigured,
-            getActiveMediaServer(state.settings || {}).id
+            setup.plexConfigured
           ),
         ];
 
@@ -3453,8 +3336,7 @@
             });
           });
         }
-        renderMediaServerForms();
-        applyServerNameToStaticText();
+        maybeLoadVisibleLibraryCatalogs();
         renderPaypalPlan();
         renderAnnouncementPreview();
         renderServiceSummary();
@@ -3803,8 +3685,8 @@
           const empty = document.createElement('p');
           empty.className = 'muted-text';
           empty.textContent = linkedCount
-            ? `No unlinked ${serverName()} users found. ${linkedCount} existing user${linkedCount === 1 ? ' is' : 's are'} already connected or unavailable.`
-            : `No eligible existing ${serverName()} users were found.`;
+            ? `No unlinked Plex users found. ${linkedCount} existing user${linkedCount === 1 ? ' is' : 's are'} already connected or unavailable.`
+            : 'No eligible existing Plex users were found.';
           plexImportList.appendChild(empty);
           return;
         }
@@ -3819,26 +3701,26 @@
           checkbox.dataset.accountId = candidate.accountId || '';
           const copy = document.createElement('span');
           const title = document.createElement('strong');
-          title.textContent = candidate.email || `Unknown ${serverName()} user`;
+          title.textContent = candidate.email || 'Unknown Plex user';
           const detail = document.createElement('span');
           detail.className = 'help';
           detail.textContent = candidate.accountId
-            ? `${serverName()} account ${candidate.accountId}`
-            : `${serverName()} account ID unavailable`;
+            ? `Plex account ${candidate.accountId}`
+            : 'Plex account ID unavailable';
           copy.append(title, detail);
           row.append(checkbox, copy);
           plexImportList.appendChild(row);
         });
         if (plexImportStatus) {
           plexImportStatus.textContent = linkedCount
-            ? `${linkedCount} existing ${serverName()} user${linkedCount === 1 ? ' was' : 's were'} already linked or could not be imported.`
+            ? `${linkedCount} existing Plex user${linkedCount === 1 ? ' was' : 's were'} already linked or could not be imported.`
             : '';
         }
       }
 
       async function refreshPlexImportCandidates() {
         if (plexImportRefresh) plexImportRefresh.disabled = true;
-        if (plexImportStatus) plexImportStatus.textContent = `Finding existing ${serverName()} users…`;
+        if (plexImportStatus) plexImportStatus.textContent = 'Finding existing Plex users…';
         try {
           const response = await api('/api/admin/plex/import-candidates');
           renderPlexImportCandidates(
@@ -3872,7 +3754,7 @@
           accountId: checkbox.dataset.accountId || '',
         }));
         if (!selected.length) {
-          if (plexImportStatus) plexImportStatus.textContent = `Select at least one ${serverName()} user.`;
+          if (plexImportStatus) plexImportStatus.textContent = 'Select at least one Plex user.';
           return;
         }
         if (plexImportSubmit) plexImportSubmit.disabled = true;
@@ -4375,7 +4257,7 @@
         setNote(
           'metric-plex-note',
           plexSharedCount === donors.length && donors.length > 0
-            ? `Everyone is matched in ${serverName()}`
+            ? 'Everyone is matched in Plex'
             : `${needsInviteCount} invite${needsInviteCount === 1 ? '' : 's'} to send`
         );
         setNote(
@@ -4451,7 +4333,7 @@
           const hasSubscribers = Array.isArray(state.donors) && state.donors.length > 0;
           emptyMessage.innerHTML = hasSubscribers
             ? '<strong>No subscribers match this view</strong><span>Try a different search or reset the filters to see your community.</span>'
-            : `<strong>Your community starts here</strong><span>Invite a supporter or import existing ${serverName()} users using the actions above.</span>`;
+            : '<strong>Your community starts here</strong><span>Invite a supporter or import existing Plex users using the actions above.</span>';
           if (hasSubscribers) {
             const reset = document.createElement('button');
             reset.type = 'button';
@@ -4491,8 +4373,6 @@
           renderDonorStatusPill(statusEl, donor);
 
           const sourceLabel = getDonorSourceLabel(donor);
-          // "Plex import" names where the member came from, not the active server.
-          sourceEl.dataset.keepServerName = '';
           sourceEl.textContent = sourceLabel;
           sourceEl.hidden = !sourceLabel;
           setupStateEl.textContent = donor.hasPassword ? '' : 'Setup required';
@@ -4727,10 +4607,10 @@
             plexParts.push('<div class="donor-info-card-label">Waiting for acceptance</div>');
           } else if (donor.needsPlexInvite) {
             plexParts.push('<div class="donor-info-card-value access-state access-state--danger"><i data-lucide="mail-x" class="access-state-icon"></i> Not invited</div>');
-            plexParts.push(`<div class="donor-info-card-label">Send ${serverName()} invite</div>`);
+            plexParts.push('<div class="donor-info-card-label">Send Plex invite</div>');
           } else {
             plexParts.push('<div class="donor-info-card-value">Not checked</div>');
-            plexParts.push(`<div class="donor-info-card-label">Refresh ${serverName()} status or configure ${serverName()} settings.</div>`);
+            plexParts.push('<div class="donor-info-card-label">Refresh Plex status or configure Plex settings.</div>');
           }
           plexStatusEl.innerHTML = plexParts.join('');
         }
@@ -4754,11 +4634,11 @@
           if (donor.hadPreexistingAccess) {
             inviteParts.push('<span class="badge badge-note">Pre-existing access - will be preserved</span>');
           } else if (donor.plexShareState === 'shared') {
-            inviteParts.push(`<span class="badge badge-visited">${serverName()} shared</span>`);
+            inviteParts.push('<span class="badge badge-visited">Plex shared</span>');
           } else if (donor.plexShareState === 'pending') {
-            inviteParts.push(`<span class="badge badge-note">${serverName()} invite pending</span>`);
+            inviteParts.push('<span class="badge badge-note">Plex invite pending</span>');
           } else if (donor.needsPlexInvite) {
-            inviteParts.push(`<span class="badge badge-revoked">Needs ${serverName()} invite</span>`);
+            inviteParts.push('<span class="badge badge-revoked">Needs Plex invite</span>');
           }
 
           if (invites.length > 0) {
@@ -4919,7 +4799,7 @@
         if (currentlyEnabled) {
           const confirmed = await showConfirmModal(
             'Remove courtesy access',
-            `This removes courtesy privileges and referral access. Members with paid or trial access keep their ${serverName()} access. Anyone else loses it after 24 hours.`
+            'This removes courtesy privileges and referral access. Members with paid or trial access keep their Plex access. Anyone else loses it after 24 hours.'
           );
           if (!confirmed) {
             button.disabled = false;
@@ -4974,7 +4854,7 @@
         donorDetailActions.innerHTML = '';
         const actionGroups = {};
         [
-          ['access', 'Access & setup', `${serverName()} access and setup links`],
+          ['access', 'Access & setup', 'Plex access and setup links'],
           ['account', 'Account', 'Status and communication'],
           ['danger', 'Remove access', 'Revocation and removal'],
         ].forEach(([key, label, description]) => {
@@ -5026,22 +4906,22 @@
         const canInvite = plexConfigured && Boolean(donor.email) && !donor.plexShared && statusAllowsInvite;
         const inviteBtn = document.createElement('button');
         inviteBtn.className = 'secondary';
-        inviteBtn.textContent = `Send ${serverName()} invite`;
+        inviteBtn.textContent = 'Send Plex invite';
         inviteBtn.disabled = !canInvite;
         inviteBtn.dataset.action = 'invite';
         inviteBtn.dataset.donorId = donor.id;
         if (!plexConfigured) {
-          inviteBtn.title = `Configure ${serverName()} settings to send invites.`;
+          inviteBtn.title = 'Configure Plex settings to send invites.';
         } else if (!donor.email) {
-          inviteBtn.title = `Add an email address to send a ${serverName()} invite.`;
+          inviteBtn.title = 'Add an email address to send a Plex invite.';
         } else if (donor.plexShared) {
-          inviteBtn.title = `User already has ${serverName()} access.`;
+          inviteBtn.title = 'User already has Plex access.';
         } else if (!statusAllowsInvite) {
-          inviteBtn.title = `User must have paid, trial, or courtesy access to receive a ${serverName()} invite.`;
+          inviteBtn.title = 'User must have paid, trial, or courtesy access to receive a Plex invite.';
         } else if (donor.plexPending) {
-          inviteBtn.title = `A ${serverName()} invite is already pending; click to check status or resend.`;
+          inviteBtn.title = 'A Plex invite is already pending; click to check status or resend.';
         } else {
-          inviteBtn.title = `Send a ${serverName()} invite to this subscriber.`;
+          inviteBtn.title = 'Send a Plex invite to this subscriber.';
         }
         appendAction('access', inviteBtn, 'send', canInvite ? 'primary' : 'secondary');
 
@@ -5069,7 +4949,7 @@
         courtesyBtn.dataset.donorId = donor.id;
         courtesyBtn.dataset.enabled = donor.courtesyAccess ? 'true' : 'false';
         courtesyBtn.title = donor.courtesyAccess
-          ? `Remove ${getBrandName()} courtesy privileges. Members without paid access lose ${serverName()} access after 24 hours`
+          ? `Remove ${getBrandName()} courtesy privileges. Members without paid access lose Plex access after 24 hours`
           : 'Grant admin-managed courtesy access and referral privileges';
         appendAction(
           'account',
@@ -5147,7 +5027,7 @@
         const canRevoke = Boolean(activeInvite);
         const revokeBtn = document.createElement('button');
         revokeBtn.className = 'danger secondary';
-        revokeBtn.textContent = `Revoke ${serverName()} invite`;
+        revokeBtn.textContent = 'Revoke Plex invite';
         revokeBtn.disabled = !canRevoke;
         revokeBtn.dataset.action = 'revoke';
         revokeBtn.dataset.donorId = donor.id;
@@ -5168,15 +5048,15 @@
         );
         const revokePlexBtn = document.createElement('button');
         revokePlexBtn.className = 'danger secondary';
-        revokePlexBtn.textContent = `Revoke ${serverName()} access`;
+        revokePlexBtn.textContent = 'Revoke Plex access';
         revokePlexBtn.disabled = !canRevokePlex;
         revokePlexBtn.dataset.action = 'revoke-plex';
         revokePlexBtn.dataset.donorId = donor.id;
         revokePlexBtn.title = canRevokePlex
-          ? `Revoke ${serverName()} access for this subscriber`
+          ? 'Revoke Plex access for this subscriber'
           : isRevokedStatus(status)
-          ? `${serverName()} access is already revoked or expired for this subscriber`
-          : `Revoke is available only for subscribers with ${serverName()} access or a pending share`;
+          ? 'Plex access is already revoked or expired for this subscriber'
+          : 'Revoke is available only for subscribers with Plex access or a pending share';
         appendAction('danger', revokePlexBtn, 'shield-x', 'danger');
 
         // Remove subscriber
@@ -5186,7 +5066,7 @@
         removeBtn.dataset.action = 'remove';
         removeBtn.dataset.donorId = donor.id;
         removeBtn.title =
-          `Remove this subscriber and local records without changing ${serverName()} access`;
+          'Remove this subscriber and local records without changing Plex access';
         appendAction('danger', removeBtn, 'trash-2', 'danger');
 
         // Disabled buttons do not reliably show their title tooltip, so say
@@ -5233,7 +5113,7 @@
             const plexState = state.plex;
             if (plexState) {
               if (!plexState.configured) {
-                plexStatusNote.textContent = `Configure ${serverName()} settings to send invites from this dashboard.`;
+                plexStatusNote.textContent = 'Configure Plex settings to send invites from this dashboard.';
                 plexStatusNote.dataset.state = 'warning';
                 const openSettings = document.createElement('button');
                 openSettings.type = 'button';
@@ -5242,13 +5122,13 @@
                 openSettings.addEventListener('click', () => {
                   setActiveDashboardView('integration');
                   scrollToIntegrationSection(
-                    document.getElementById(`integration-${getActiveMediaServer(state.settings || {}).id}`)
+                    document.getElementById('integration-plex')
                   );
                 });
                 plexStatusNote.appendChild(openSettings);
                 plexStatusNote.hidden = false;
               } else if (plexState.error) {
-                plexStatusNote.textContent = `Unable to refresh ${serverName()} members: ${plexState.error}`;
+                plexStatusNote.textContent = `Unable to refresh Plex members: ${plexState.error}`;
                 plexStatusNote.dataset.state = 'error';
                 plexStatusNote.hidden = false;
               }
@@ -5287,10 +5167,10 @@
           if (plexState) {
             if (!plexState.configured) {
               plexStatusNote.textContent =
-                `Configure ${serverName()} settings to send invites from this dashboard.`;
+                'Configure Plex settings to send invites from this dashboard.';
               plexStatusNote.hidden = false;
             } else if (plexState.error) {
-              plexStatusNote.textContent = `Unable to refresh ${serverName()} members: ${plexState.error}`;
+              plexStatusNote.textContent = `Unable to refresh Plex members: ${plexState.error}`;
               plexStatusNote.dataset.state = 'error';
               plexStatusNote.hidden = false;
             }
@@ -5391,15 +5271,15 @@
           const inviteParts = [];
           if (donor.plexShareState === 'shared') {
             inviteParts.push(
-              `<span class="badge badge-visited" title="This subscriber already has ${serverName()} access.">${serverName()} shared</span>`
+              '<span class="badge badge-visited" title="This subscriber already has Plex access.">Plex shared</span>'
             );
           } else if (donor.plexShareState === 'pending') {
             inviteParts.push(
-              `<span class="badge badge-note" title="A ${serverName()} invite is pending acceptance.">${serverName()} invite pending</span>`
+              '<span class="badge badge-note" title="A Plex invite is pending acceptance.">Plex invite pending</span>'
             );
           } else if (donor.needsPlexInvite) {
             inviteParts.push(
-              `<span class="badge badge-revoked" title="Send a ${serverName()} invite to grant access.">Needs ${serverName()} invite</span>`
+              '<span class="badge badge-revoked" title="Send a Plex invite to grant access.">Needs Plex invite</span>'
             );
           }
           if (invites.length > 0) {
@@ -5463,20 +5343,20 @@
             inviteButton.disabled = !canInvite;
             let inviteTitle = '';
             if (!plexState || plexState.configured === false) {
-              inviteTitle = `Configure ${serverName()} settings to send invites.`;
+              inviteTitle = 'Configure Plex settings to send invites.';
             } else if (!donor.email) {
-              inviteTitle = `Add an email address to send a ${serverName()} invite.`;
+              inviteTitle = 'Add an email address to send a Plex invite.';
             } else if (donor.plexShared) {
-              inviteTitle = `User already has ${serverName()} access.`;
+              inviteTitle = 'User already has Plex access.';
             } else if (donor.plexPending) {
-              inviteTitle = `A ${serverName()} invite has already been sent and is pending acceptance.`;
+              inviteTitle = 'A Plex invite has already been sent and is pending acceptance.';
             } else if (status === 'pending') {
               inviteTitle =
-                `Pending subscribers must activate their subscription before a ${serverName()} invite can be sent.`;
+                'Pending subscribers must activate their subscription before a Plex invite can be sent.';
             } else if (canInvite) {
-              inviteTitle = `Send a ${serverName()} invite to this subscriber.`;
+              inviteTitle = 'Send a Plex invite to this subscriber.';
             } else {
-              inviteTitle = `${serverName()} invite is not available for this subscriber right now.`;
+              inviteTitle = 'Plex invite is not available for this subscriber right now.';
             }
             inviteButton.title = inviteTitle;
           }
@@ -5542,15 +5422,15 @@
             );
             revokePlexButton.disabled = !canRevokePlex;
             revokePlexButton.title = canRevokePlex
-              ? `Revoke ${serverName()} access for this subscriber`
+              ? 'Revoke Plex access for this subscriber'
               : isRevokedStatus(status)
-              ? `${serverName()} access is already revoked or expired for this subscriber`
-              : `Revoke is available only for subscribers with ${serverName()} access or a pending share`;
+              ? 'Plex access is already revoked or expired for this subscriber'
+              : 'Revoke is available only for subscribers with Plex access or a pending share';
           }
 
           if (removeButton) {
             removeButton.title =
-              `Remove this subscriber and local records without changing ${serverName()} access`;
+              'Remove this subscriber and local records without changing Plex access';
           }
 
           if (inviteParts.length > 0) {
@@ -5603,9 +5483,10 @@
           'invite.auto.skipped': 'Automatic invite skipped',
           'invite.auto.failed': 'Automatic invite failed',
           'invite.trial.generated': 'Trial setup link created',
-          'plex.invite.admin_sent': `${serverName()} invite sent by admin`,
-          'plex.invite.revoked': `${serverName()} invite revoked`,
-          'plex.access.revoked': `${serverName()} access revoked`,
+          'plex.invite.admin_sent': 'Plex invite sent by admin',
+          'plex.invite.revoked': 'Plex invite revoked',
+          'plex.access.revoked': 'Plex access revoked',
+          'plex.access.unfriend_failed': 'Plex unfriend failed',
           'announcement.email.sent': 'Announcement email sent',
           'automation.ups.event.accepted': 'UPS event received',
           'automation.ups.test.email.sent': 'UPS test email sent',
@@ -5696,8 +5577,8 @@
         }
         if (eventType && eventType.includes('plex')) {
           return target
-            ? `${serverName()} access workflow updated for ${target}.`
-            : `${serverName()} access workflow was updated.`;
+            ? `Plex access workflow updated for ${target}.`
+            : 'Plex access workflow was updated.';
         }
         if (eventType && eventType.includes('subscription')) {
           return target
@@ -6011,7 +5892,7 @@
               method: 'POST',
             });
           } catch (plexErr) {
-            console.warn(`Failed to sync ${serverName()} status during refresh:`, plexErr);
+            console.warn('Failed to sync Plex status during refresh:', plexErr);
             plexSyncFailed = true;
           }
         }
@@ -6027,7 +5908,7 @@
           }
           if (Number.isFinite(syncResponse.accessEligibleDonorsChecked)) {
             detailLines.push(
-              `${syncResponse.accessEligibleDonorsChecked} active or trial subscribers checked against current ${serverName()} shares.`
+              `${syncResponse.accessEligibleDonorsChecked} active or trial subscribers checked against current Plex shares.`
             );
           }
           if (
@@ -6035,7 +5916,7 @@
             syncResponse.ignoredLinkedCount > 0
           ) {
             detailLines.push(
-              `${syncResponse.ignoredLinkedCount} inactive subscribers still have ${serverName()} identity data on file and were not counted as current access issues.`
+              `${syncResponse.ignoredLinkedCount} inactive subscribers still have Plex identity data on file and were not counted as current access issues.`
             );
           }
           if (
@@ -6051,7 +5932,7 @@
             detailLines.push(`Needs attention: ${donorLabels.join(', ')}.`);
           }
         } else if (plexSyncFailed) {
-          detailLines.push(`${serverName()} sync did not complete, but the dashboard data was still reloaded.`);
+          detailLines.push('Plex sync did not complete, but the dashboard data was still reloaded.');
         }
 
         await showNoticeModal('Subscriber List Refreshed', 'The subscriber list has been updated.', {
@@ -7097,263 +6978,6 @@
         });
       }
 
-      const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-
-      // Keeps the lines whose count is non-zero.
-      const countLines = (pairs) => pairs.filter(([count]) => count).map(([, text]) => text);
-
-      function describeMovePreview({ target, label, activeProvider, counts }) {
-        return [
-          ...countLines([
-            [activeProvider !== target, `${label} becomes the active server.`],
-            [!counts.toInvite, `Every member with access is already on ${label} or has a pending invite.`],
-            [counts.alreadyThere, `${plural(counts.alreadyThere, 'member')} already on ${label}.`],
-            [counts.pending, `${plural(counts.pending, 'member')} already invited.`],
-            [counts.missingEmail, `${plural(counts.missingEmail, 'member')} skipped: no email address.`],
-          ]),
-          'Access on the other server is not removed.',
-        ].join(' ');
-      }
-
-      function describeMoveSummary(summary) {
-        const { label } = summary;
-        const serverEmailed = summary.serverEmailed || 0;
-        let delivery = `${label} emails each one an invite to accept.`;
-        if (summary.target === 'silo') {
-          if (!serverEmailed) delivery = `Member Hub emailed each one their ${label} link.`;
-          else if (serverEmailed >= summary.invited) delivery = `${label} emailed each one their invite.`;
-          else delivery = `${label} emailed ${serverEmailed} of them their invite; Member Hub emailed the rest their link.`;
-        }
-        return [
-          ...countLines([
-            [summary.invited, `${plural(summary.invited, 'member')} invited. ${delivery}`],
-            [summary.reactivated, `${plural(summary.reactivated, 'existing account')} re-enabled.`],
-            [summary.alreadyThere, `${plural(summary.alreadyThere, 'member')} already on ${label}.`],
-            [summary.pending, `${plural(summary.pending, 'member')} already had a pending invite.`],
-            [
-              summary.skipped,
-              `${plural(summary.skipped, 'member')} not selected. Move again to invite them later.`,
-            ],
-          ]),
-          ...summary.missingEmail.map(
-            (item) => `Skipped ${item.name || `subscriber #${item.donorId}`}: no email address.`
-          ),
-          ...summary.failures.map((item) => `Could not invite ${item.email}: ${item.error}`),
-          ...summary.emailFailures.map(
-            (item) => `Invited ${item.email}, but the email failed: ${item.error}. Use Resend on their row.`
-          ),
-        ];
-      }
-
-      const mediaServerMove = document.getElementById('media-server-move');
-
-      /**
-       * The move confirmation: a checklist of members to invite, with those
-       * who have access on the current server ticked. Resolves to the chosen
-       * subscriber ids, or null when cancelled.
-       */
-      function showMoveMembersModal(preview) {
-        const { label, target, activeProvider, sourceLabel, sourceChecked } = preview;
-        const candidates = Array.isArray(preview.candidates) ? preview.candidates : [];
-        const groups = sourceChecked
-          ? [
-              {
-                title: `Have access on ${sourceLabel} now`,
-                checked: true,
-                members: candidates.filter((item) => item.hasCurrentAccess),
-              },
-              {
-                title: `No access on ${sourceLabel} yet`,
-                hint: 'Entitled to access but never joined. Tick anyone you want invited.',
-                checked: false,
-                members: candidates.filter((item) => !item.hasCurrentAccess),
-              },
-            ]
-          : [
-              {
-                title: 'Members to invite',
-                hint: `Could not check who is on ${sourceLabel} right now, so everyone is ticked.`,
-                checked: true,
-                members: candidates,
-              },
-            ];
-
-        const rowMarkup = (item, checked) => `
-          <label class="move-member" data-search="${escapeHtml(`${item.name} ${item.email}`.toLowerCase())}">
-            <input type="checkbox" value="${escapeHtml(String(item.donorId))}" ${checked ? 'checked' : ''} />
-            <span class="move-member-name">${escapeHtml(item.name || item.email)}</span>
-            ${item.name ? `<span class="move-member-email">${escapeHtml(item.email)}</span>` : ''}
-          </label>`;
-        const groupMarkup = groups
-          .filter((group) => group.members.length)
-          .map(
-            (group) => `
-              <fieldset class="move-group">
-                <legend>${escapeHtml(group.title)} (${group.members.length})</legend>
-                ${group.hint ? `<p class="move-group-hint">${escapeHtml(group.hint)}</p>` : ''}
-                ${group.members.map((item) => rowMarkup(item, group.checked)).join('')}
-              </fieldset>`
-          )
-          .join('');
-        const pickerMarkup = candidates.length
-          ? `
-            <div class="move-picker">
-              <div class="move-picker-tools">
-                <strong>Choose who to invite to ${escapeHtml(label)}</strong>
-                <span class="move-picker-buttons">
-                  <button type="button" class="secondary move-select" data-move-select="all">All</button>
-                  <button type="button" class="secondary move-select" data-move-select="none">None</button>
-                  ${sourceChecked ? `<button type="button" class="secondary move-select" data-move-select="current">Only current</button>` : ''}
-                </span>
-              </div>
-              ${candidates.length > 8 ? '<input type="search" class="move-filter" placeholder="Filter by name or email" aria-label="Filter members" />' : ''}
-              <div class="move-list">${groupMarkup}</div>
-            </div>`
-          : '';
-
-        return new Promise((resolve) => {
-          const backdrop = document.createElement('div');
-          backdrop.className = 'confirm-backdrop';
-          backdrop.setAttribute('role', 'dialog');
-          backdrop.setAttribute('aria-modal', 'true');
-          backdrop.setAttribute('aria-labelledby', 'move-modal-title');
-          backdrop.innerHTML = `
-            <div class="confirm-panel move-panel">
-              <div>
-                <h3 id="move-modal-title">${escapeHtml(`Move members to ${label}?`)}</h3>
-                <p>${escapeHtml(describeMovePreview(preview))}</p>
-              </div>
-              ${pickerMarkup}
-              <div class="confirm-actions">
-                <button type="button" class="secondary confirm-cancel">Cancel</button>
-                <button type="button" class="primary confirm-ok"></button>
-              </div>
-            </div>`;
-
-          const boxes = () => [...backdrop.querySelectorAll('.move-list input[type="checkbox"]')];
-          const okButton = backdrop.querySelector('.confirm-ok');
-          const switching = activeProvider !== target;
-          const updateButton = () => {
-            const count = boxes().filter((box) => box.checked).length;
-            if (count) {
-              okButton.textContent = `Invite ${plural(count, 'member')}`;
-            } else {
-              okButton.textContent = switching ? `Switch to ${label} only` : 'Nothing to do';
-            }
-            okButton.disabled = !count && !switching;
-          };
-
-          let settled = false;
-          const cleanup = (result) => {
-            if (settled) return;
-            settled = true;
-            if (window.MemberHubA11y) window.MemberHubA11y.deactivateDialog(backdrop);
-            backdrop.remove();
-            resolve(result);
-          };
-
-          backdrop.addEventListener('change', updateButton);
-          backdrop.querySelectorAll('[data-move-select]').forEach((button) => {
-            button.addEventListener('click', () => {
-              const mode = button.dataset.moveSelect;
-              const current = new Set(
-                candidates.filter((item) => item.hasCurrentAccess).map((item) => String(item.donorId))
-              );
-              boxes().forEach((box) => {
-                box.checked = mode === 'all' || (mode === 'current' && current.has(box.value));
-              });
-              updateButton();
-            });
-          });
-          const filter = backdrop.querySelector('.move-filter');
-          if (filter) {
-            filter.addEventListener('input', () => {
-              const query = filter.value.trim().toLowerCase();
-              backdrop.querySelectorAll('.move-member').forEach((row) => {
-                row.hidden = Boolean(query) && !row.dataset.search.includes(query);
-              });
-            });
-          }
-          backdrop.querySelector('.confirm-cancel').addEventListener('click', () => cleanup(null));
-          okButton.addEventListener('click', () =>
-            cleanup(boxes().filter((box) => box.checked).map((box) => Number(box.value)))
-          );
-          backdrop.addEventListener('click', (e) => {
-            if (e.target === backdrop) cleanup(null);
-          });
-          backdrop.addEventListener('keydown', (e) => {
-            if (window.MemberHubA11y) window.MemberHubA11y.handleDialogKeydown(e, backdrop, () => cleanup(null));
-            else if (e.key === 'Escape') cleanup(null);
-          });
-
-          updateButton();
-          document.body.appendChild(backdrop);
-          const focusTarget = backdrop.querySelector('.confirm-cancel');
-          if (window.MemberHubA11y) window.MemberHubA11y.activateDialog(backdrop, focusTarget);
-          else focusTarget.focus();
-        });
-      }
-
-      async function moveMembers(target) {
-        const label = MEDIA_SERVER_LABELS[target] || target;
-        setFormStatus(mediaServerMove, `Checking ${label} members…`);
-        const preview = await api(`/api/admin/media-server/move?target=${encodeURIComponent(target)}`);
-        setFormStatus(mediaServerMove, '');
-        const donorIds = await showMoveMembersModal(preview);
-        if (!donorIds) {
-          return;
-        }
-        setFormStatus(
-          mediaServerMove,
-          donorIds.length ? `Moving members to ${label}. This can take a minute…` : `Switching to ${label}…`
-        );
-        const { summary } = await api('/api/admin/media-server/move', {
-          method: 'POST',
-          body: { target, donorIds },
-        });
-        const problems = summary.failed + summary.emailFailed;
-        setFormStatus(
-          mediaServerMove,
-          problems
-            ? `Moved to ${label} with ${plural(problems, 'problem')}. See the details.`
-            : `Done. ${label} is the active server.`,
-          problems ? 'error' : 'success'
-        );
-        loadDashboardData().catch(() => {});
-        await showNoticeModal(
-          problems ? `Moved to ${label}, with problems` : `Members moved to ${label}`,
-          summary.switched ? `${label} is now the active server.` : `${label} was already the active server.`,
-          { details: describeMoveSummary(summary), stateAttr: problems ? 'warning' : 'success' }
-        );
-      }
-
-      if (mediaServerMove) {
-        mediaServerMove.addEventListener('click', async (event) => {
-          const button = event.target.closest('button[data-move-target]');
-          if (!button) {
-            return;
-          }
-          const buttons = mediaServerMove.querySelectorAll('button[data-move-target]');
-          buttons.forEach((item) => { item.disabled = true; });
-          try {
-            await moveMembers(button.dataset.moveTarget);
-          } catch (err) {
-            setFormStatus(mediaServerMove, err.message || 'Failed to move members', 'error');
-          } finally {
-            buttons.forEach((item) => { item.disabled = false; });
-          }
-        });
-      }
-
-      const mediaServerProviderSelect = document.getElementById(
-        'media-server-provider'
-      );
-      if (mediaServerProviderSelect) {
-        mediaServerProviderSelect.addEventListener('change', () =>
-          renderMediaServerForms()
-        );
-      }
-
       settingsForms.forEach((form) => {
         const handleDirty = () => markSettingsFormDirty(form);
         form.addEventListener('input', handleDirty);
@@ -7387,14 +7011,9 @@
               await loadPaypalPlan();
             }
             renderSettings();
-            if (group === 'mediaServer' && typeof loadDashboardData === 'function') {
-              loadDashboardData().catch(() => {});
-            }
             setFormStatus(
               form,
-              group === 'mediaServer'
-                ? `Saved. ${serverName()} is now the active media server.`
-                : 'Saved. Run the connection test to mark this service verified.',
+              'Saved. Run the connection test to mark this service verified.',
               'success'
             );
             scheduleStatusClear(form);
@@ -7456,7 +7075,7 @@
                 response.message ||
                 'Settings test completed successfully.';
               setFormStatus(form, message, 'success');
-              if (group === 'plex' || group === 'silo') {
+              if (group === 'plex') {
                 loadLibraryCatalog(group, { force: true });
               }
               renderServiceSummary();
@@ -7645,7 +7264,7 @@
                 requiresReload = true;
               }
               const inviteMessage =
-                (response && response.message) || `${serverName()} invite created successfully.`;
+                (response && response.message) || 'Plex invite created successfully.';
               showDashboardToast(inviteMessage, (response && response.info) ? 'info' : 'success');
             } else if (action === 'share' || action === 'share-generate') {
               const regenerate = action === 'share-generate' ? true : event.shiftKey;
@@ -7742,12 +7361,12 @@
               const creator = getInviteCreatorDetails(
                 button.dataset.inviteCreator || 'unknown'
               );
-              if (!(await showConfirmModal(`Revoke ${serverName()} invite`, `${creator.label}. Revoke the latest ${serverName()} invite for this subscriber? The recipient will lose access to that invite URL.`))) {
+              if (!(await showConfirmModal('Revoke Plex invite', `${creator.label}. Revoke the latest Plex invite for this subscriber? The recipient will lose access to that invite URL.`))) {
                 return;
               }
               await api(`/api/admin/subscribers/${donorId}/revoke`, { method: 'POST' });
             } else if (action === 'revoke-plex') {
-              if (!(await showConfirmModal(`Revoke ${serverName()} access`, `This will remove the subscriber's access to your ${serverName()} server. They will need a new invite to regain access.`))) {
+              if (!(await showConfirmModal('Revoke Plex access', `This will remove the subscriber's access to your Plex server. They will need a new invite to regain access.`))) {
                 button.disabled = false;
                 return;
               }
@@ -7768,10 +7387,16 @@
               } else {
                 requiresReload = true;
               }
-              const successMessage = (response && response.message) || `${serverName()} access revoked successfully.`;
-              showDashboardToast(successMessage, 'success');
+              const successMessage = (response && response.message) || 'Plex access revoked successfully.';
+              // The member is still a Plex friend: keep the notice up long
+              // enough to act on.
+              if (response && response.unfriendError) {
+                showDashboardToast(successMessage, 'error', 10000);
+              } else {
+                showDashboardToast(successMessage, 'success');
+              }
             } else if (action === 'remove') {
-              if (!(await showConfirmModal('Remove subscriber', `This permanently deletes the subscriber and related local invites, payments, and setup links. Their ${serverName()} access will remain active. Use “Revoke ${serverName()} access” separately if you also want to remove them from ${serverName()}.`))) {
+              if (!(await showConfirmModal('Remove subscriber', 'This permanently deletes the subscriber and related local invites, payments, and setup links. Their Plex access will remain active. Use “Revoke Plex access” separately if you also want to remove them from Plex.'))) {
                 return;
               }
               const response = await api(
@@ -7780,7 +7405,7 @@
               );
               showDashboardToast(
                 (response && response.message) ||
-                  `Subscriber removed. ${serverName()} access was preserved.`,
+                  'Subscriber removed. Plex access was preserved.',
                 'success'
               );
             }
@@ -8067,7 +7692,7 @@
               } else {
                 requiresReload = true;
               }
-              const inviteMessage = (response && response.message) || `${serverName()} invite created successfully.`;
+              const inviteMessage = (response && response.message) || 'Plex invite created successfully.';
               showDashboardToast(inviteMessage, (response && response.info) ? 'info' : 'success');
             } else if (action === 'share' || action === 'share-generate') {
               const regenerate = action === 'share-generate' ? true : event.shiftKey;
@@ -8152,7 +7777,7 @@
               const creator = getInviteCreatorDetails(
                 button.dataset.inviteCreator || 'unknown'
               );
-              if (!(await showConfirmModal(`Revoke ${serverName()} invite`, `${creator.label}. Revoke this ${serverName()} invite? The recipient will lose access to that invite URL.`))) {
+              if (!(await showConfirmModal('Revoke Plex invite', `${creator.label}. Revoke this Plex invite? The recipient will lose access to that invite URL.`))) {
                 button.disabled = false;
                 return;
               }
@@ -8171,9 +7796,15 @@
                 requiresReload = true;
               }
               const successMessage = (response && response.message) || 'Invite revoked successfully.';
-              showDashboardToast(successMessage, 'success');
+              // Plex Friends removal failed or could not be checked: keep the
+              // notice up long enough to act on.
+              if (response && response.unfriendError) {
+                showDashboardToast(successMessage, 'error', 10000);
+              } else {
+                showDashboardToast(successMessage, 'success');
+              }
             } else if (action === 'revoke-plex') {
-              if (!(await showConfirmModal(`Revoke ${serverName()} access`, `This will remove the subscriber's access to your ${serverName()} server. They will need a new invite to regain access.`))) {
+              if (!(await showConfirmModal('Revoke Plex access', `This will remove the subscriber's access to your Plex server. They will need a new invite to regain access.`))) {
                 button.disabled = false;
                 return;
               }
@@ -8194,10 +7825,16 @@
               } else {
                 requiresReload = true;
               }
-              const successMessage = (response && response.message) || `${serverName()} access revoked successfully.`;
-              showDashboardToast(successMessage, 'success');
+              const successMessage = (response && response.message) || 'Plex access revoked successfully.';
+              // The member is still a Plex friend: keep the notice up long
+              // enough to act on.
+              if (response && response.unfriendError) {
+                showDashboardToast(successMessage, 'error', 10000);
+              } else {
+                showDashboardToast(successMessage, 'success');
+              }
             } else if (action === 'remove') {
-              if (!(await showConfirmModal('Remove subscriber', `Remove this subscriber and related local records? Their ${serverName()} access will remain active. Use “Revoke ${serverName()} access” separately if needed. This action cannot be undone.`))) {
+              if (!(await showConfirmModal('Remove subscriber', 'Remove this subscriber and related local records? Their Plex access will remain active. Use “Revoke Plex access” separately if needed. This action cannot be undone.'))) {
                 button.disabled = false;
                 return;
               }
@@ -8210,7 +7847,7 @@
               selectedDonorId = null;
               showDashboardToast(
                 (response && response.message) ||
-                  `Subscriber removed. ${serverName()} access was preserved.`,
+                  'Subscriber removed. Plex access was preserved.',
                 'success'
               );
               renderSubscribers();

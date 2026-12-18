@@ -92,16 +92,15 @@ test('library catalog replaces the old pickers with accessible, saved-as-you-go 
   const adminCss = readPublicFile('admin.css');
   const adminJs = readPublicFile('admin.js');
 
-  // One catalog per provider form; the old pickers and their hidden inputs are gone.
+  // A catalog in the Plex form; the old pickers and their hidden inputs are gone.
   assert.match(adminHtml, /data-library-catalog="plex"/);
-  assert.match(adminHtml, /data-library-catalog="silo"/);
   assert.match(adminHtml, /Changes save as you make them/);
   assert.match(adminHtml, /id="donor-detail-libraries"/);
   [adminHtml, adminJs].forEach((source) => {
-    assert.doesNotMatch(source, /data-library-picker|data-silo-library|librarySectionIds|plexLibraries|siloLibraries/);
+    assert.doesNotMatch(source, /data-library-picker|librarySectionIds|plexLibraries/);
     assert.doesNotMatch(source, /name="libraryIds"/);
   });
-  assert.doesNotMatch(adminCss, /\.library-selector|\.silo-library-/);
+  assert.doesNotMatch(adminCss, /\.library-selector/);
 
   // Real toggle buttons in a named group; titles are set as text, never HTML.
   assert.match(adminJs, /setAttribute\('aria-pressed'/);

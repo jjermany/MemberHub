@@ -27,7 +27,7 @@
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=accent-20261203" />
     <link rel="stylesheet" href="/dashboard.css?v=ui-components-20260728" />
-    <link rel="stylesheet" href="/ui.css?v=silo-intro-20261203" />
+    <link rel="stylesheet" href="/ui.css?v=plex-only-20261218" />
   </head>
   <body>
     <a href="#app" class="skip-link">Skip to dashboard</a>
@@ -411,8 +411,6 @@
                 ></p>
               </article>
 
-              <article class="surface silo-welcome hidden" data-silo-welcome aria-labelledby="silo-welcome-home-title"></article>
-
               <div class="home-actions" aria-label="Membership shortcuts">
                 <a class="home-action" href="https://app.plex.tv/" target="_blank" rel="noopener"><span class="action-symbol" aria-hidden="true">▶</span><strong>Open Plex</strong><span>Head to your library and find your next watch.</span><span class="action-link">Launch Plex <span aria-hidden="true">↗</span></span></a>
                 <button type="button" class="home-action" data-member-navigation="plex"><span class="action-symbol" aria-hidden="true">✓</span><strong>Manage your access</strong><span>Connect Plex, finish setup, or review billing.</span><span class="action-link">View access <span aria-hidden="true">→</span></span></button>
@@ -719,12 +717,6 @@
               hidden
             >
               <div class="section-intro"><span class="workspace-eyebrow">Stay connected</span><h1>Setup & access</h1><p>Connect your Plex account and review your access options.</p></div>
-              <article id="silo-invite-panel" class="surface" aria-labelledby="silo-invite-title" hidden>
-                <h2 id="silo-invite-title" class="section-title">Your invitation</h2>
-                <p id="silo-invite-message" class="muted"></p>
-                <button id="silo-invite-resend" type="button" class="button-secondary">Didn't get it? Resend</button>
-                <p id="silo-invite-status" class="status-text" role="status" aria-live="polite"></p>
-              </article>
               <article id="onboarding-panel" class="surface onboarding hidden">
                 <h2 class="section-title">Complete your access setup</h2>
                 <p class="muted">
@@ -754,7 +746,7 @@
                       </div>
                     </div>
                   </div>
-                  <div id="step-plex" class="step" data-state="current" data-plex-only>
+                  <div id="step-plex" class="step" data-state="current">
                     <div class="step-header">
                       <span class="step-number" data-step-number="3">3</span>
                       <div>
@@ -957,7 +949,6 @@
               hidden
             >
               <div class="section-intro"><span class="workspace-eyebrow">Explore your membership</span><h1>Your next watch starts here.</h1><p>Find your library, discover something new, and make a request.</p></div>
-              <article class="surface silo-welcome hidden" data-silo-welcome aria-labelledby="silo-welcome-explore-title"></article>
               <article class="surface hidden" id="overseerr-section">
                 <h2 class="section-title">Request new content through Overseerr</h2>
                 <p class="muted">
@@ -1031,8 +1022,7 @@
     </div>
     <script src="/accessibility.js?v=member-hub-20261203"></script>
     <script src="/ui-state.js?v=libraries-20261203"></script>
-    <script src="/media-server.js?v=silo-note-20261203"></script>
-    <script src="/library-picker.js?v=libraries-20261203"></script>
-    <script src="/dashboard.js?v=silo-resend-20261204"></script>
+    <script src="/library-picker.js?v=plex-only-20261218"></script>
+    <script src="/dashboard.js?v=plex-only-20261218"></script>
   </body>
 </html>

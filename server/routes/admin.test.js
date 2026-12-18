@@ -1453,9 +1453,6 @@ test('POST /api/admin/subscribers/:id/extend-trial reactivates expired trials', 
     friendlyName: 'Extend Expired Trial',
     invitedId: 'plex-account-extended',
     librarySectionIds: ['1', '2'],
-    libraryIds: ['1', '2'],
-    // They never chose, so an existing server account keeps its libraries.
-    keepAccountLibraries: true,
   });
 
   const refreshed = listDonorsWithDetails().find((item) => item.id === donor.id);
@@ -2527,33 +2524,61 @@ test('settings responses never include stored secrets, and the mask keeps them',
   const csrfToken = await loginAgent(agent);
   const settingsStore = require('../state/settings');
 
-  let response = await agent.request('/api/admin/settings/silo', {
+  let response = await agent.request('/api/admin/settings/smtp', {
     method: 'PUT',
     headers: { 'x-csrf-token': csrfToken },
-    body: { baseUrl: 'https://silo.example.com', apiKey: 'sa_super_secret' },
+    body: { host: 'smtp.example.com', pass: 'sa_super_secret' },
   });
   assert.equal(response.status, 200);
   let body = await response.json();
-  assert.equal(body.settings.apiKey, settingsStore.SECRET_MASK);
+  assert.equal(body.settings.pass, settingsStore.SECRET_MASK);
 
   response = await agent.get('/api/admin/settings');
   body = await response.json();
-  assert.equal(body.settings.silo.apiKey, settingsStore.SECRET_MASK);
+  assert.equal(body.settings.smtp.pass, settingsStore.SECRET_MASK);
   assert.doesNotMatch(JSON.stringify(body), /sa_super_secret/);
 
-  response = await agent.request('/api/admin/settings/silo', {
+  response = await agent.request('/api/admin/settings/smtp', {
     method: 'PUT',
     headers: { 'x-csrf-token': csrfToken },
-    body: { baseUrl: 'https://silo2.example.com', apiKey: settingsStore.SECRET_MASK },
+    body: { host: 'smtp2.example.com', pass: settingsStore.SECRET_MASK },
   });
   assert.equal(response.status, 200);
   await response.json();
-  const stored = settingsStore.getGroup('silo');
-  assert.equal(stored.apiKey, 'sa_super_secret');
-  assert.equal(stored.baseUrl, 'https://silo2.example.com');
+  const stored = settingsStore.getGroup('smtp');
+  assert.equal(stored.pass, 'sa_super_secret');
+  assert.equal(stored.host, 'smtp2.example.com');
 });
 
-const siloLibraryService = require('../services/silo');
+// The retired media server's name is assembled so a repo-wide grep for it
+// stays limited to the upgrade cleanup.
+const RETIRED_SETTINGS_GROUPS = [['si', 'lo'].join(''), 'mediaServer'];
+
+test('settings no longer expose a media server choice or the retired server', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  const [retired] = RETIRED_SETTINGS_GROUPS;
+
+  const response = await agent.get('/api/admin/settings');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  for (const group of RETIRED_SETTINGS_GROUPS) {
+    assert.equal(group in body.settings, false, `${group} is not a settings group`);
+  }
+  assert.equal('mediaServer' in body, false);
+  assert.equal(`${retired}Status` in body.settings.health, false);
+  assert.equal(`${retired}TestedAt` in body.settings.health, false);
+  assert.equal(`${retired}Message` in body.settings.health, false);
+
+  // The refusals below are logged as warnings; keep them out of the output.
+  stubModule(t, logger, 'warn', () => {});
+  for (const group of RETIRED_SETTINGS_GROUPS) {
+    const saved = await putJson(agent, `/api/admin/settings/${group}`, csrfToken, { provider: 'plex' });
+    assert.equal(saved.status, 400, `saving ${group} is refused`);
+    assert.match((await saved.json()).error, /Unknown settings group/);
+  }
+});
 
 function stubModule(t, target, key, value) {
   const original = target[key];
@@ -2563,8 +2588,8 @@ function stubModule(t, target, key, value) {
   });
 }
 
-function seedSiloCatalog() {
-  settingsStore.updateGroup('silo', {
+function seedPlexCatalog() {
+  settingsStore.updateGroup('plex', {
     libraryCatalog: JSON.stringify([
       { id: 'a', title: 'Movies', type: 'movies', visibility: 'available' },
       { id: 'b', title: 'Shows', type: 'tvshows', visibility: 'available' },
@@ -2581,26 +2606,26 @@ test('admin library catalog refreshes from the server and reports member counts'
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
-  seedSiloCatalog();
-  stubModule(t, siloLibraryService, 'listLibraries', async () => [
+  seedPlexCatalog();
+  stubModule(t, plexService, 'listLibraries', async () => [
     { id: 'a', title: 'Movies', type: 'movies' },
     { id: 'b', title: 'Shows', type: 'tvshows' },
     { id: 'n', title: 'New Stuff', type: 'movies' },
   ]);
   const donor = createDonor({ email: 'count@example.com', name: 'C', status: 'active' });
-  setDonorLibrarySelection(donor.id, { silo: ['a'], chosenAt: { silo: new Date().toISOString() } });
+  setDonorLibrarySelection(donor.id, { plex: ['a'], chosenAt: { plex: new Date().toISOString() } });
 
-  const response = await agent.get('/api/admin/media-server/libraries?provider=silo');
+  const response = await agent.get('/api/admin/media-server/libraries?provider=plex');
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.equal(body.provider, 'silo');
+  assert.equal(body.provider, 'plex');
   assert.deepEqual(
     body.catalog.map((lib) => [lib.id, lib.visibility, lib.members]),
     [['a', 'available', 1], ['b', 'available', 0], ['n', 'hidden', 0]]
   );
 
   const saved = await putJson(agent, '/api/admin/media-server/libraries', csrfToken, {
-    provider: 'silo',
+    provider: 'plex',
     visibility: { a: 'hidden', n: 'available' },
   });
   assert.equal(saved.status, 200);
@@ -2613,11 +2638,11 @@ test('admin library catalog falls back to the saved list when the server is unre
   resetDatabase();
   const agent = await startServer(t);
   await loginAgent(agent);
-  seedSiloCatalog();
-  stubModule(t, siloLibraryService, 'listLibraries', async () => {
+  seedPlexCatalog();
+  stubModule(t, plexService, 'listLibraries', async () => {
     throw new Error('connect ECONNREFUSED');
   });
-  const response = await agent.get('/api/admin/media-server/libraries?provider=silo');
+  const response = await agent.get('/api/admin/media-server/libraries?provider=plex');
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.catalog.length, 3);
@@ -2626,18 +2651,41 @@ test('admin library catalog falls back to the saved list when the server is unre
   assert.equal(bad.status, 400);
 });
 
-test('admin edits a member’s Silo libraries, including hidden grants', async (t) => {
+test('library catalog rejects a media server other than Plex', async (t) => {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  seedSiloCatalog();
+  const listLibraries = [];
+  stubModule(t, plexService, 'listLibraries', async () => {
+    listLibraries.push(true);
+    return [];
+  });
+
+  const response = await agent.get('/api/admin/media-server/libraries?provider=jellyfin');
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'Unknown media server.');
+
+  const saved = await putJson(agent, '/api/admin/media-server/libraries', csrfToken, {
+    provider: 'jellyfin',
+    visibility: { a: 'hidden' },
+  });
+  assert.equal(saved.status, 400);
+  assert.equal((await saved.json()).error, 'Unknown media server.');
+  assert.equal(listLibraries.length, 0, 'the server is never asked');
+});
+
+test('admin edits a member’s Plex libraries, including hidden grants', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  seedPlexCatalog();
   const donor = createDonor({ email: 'edit@example.com', name: 'E', status: 'active' });
 
   const view = await agent.get(`/api/admin/subscribers/${donor.id}/libraries`);
   assert.equal(view.status, 200);
   const viewBody = await view.json();
+  assert.equal(viewBody.provider, 'plex');
+  assert.equal('canChangeLater' in viewBody, false);
   assert.equal(viewBody.chosen, false);
   assert.deepEqual(viewBody.options.map((o) => [o.id, o.selected, o.hidden]), [
     ['a', true, false],
@@ -2645,36 +2693,15 @@ test('admin edits a member’s Silo libraries, including hidden grants', async (
     ['x', false, true],
   ]);
 
-  let outcome = { success: false, notFound: true, reason: 'none' };
-  const pushed = [];
-  stubModule(t, siloLibraryService, 'setUserLibraries', async (identity, ids) => {
-    pushed.push(ids);
-    if (outcome instanceof Error) throw outcome;
-    return outcome;
-  });
-
   const path = `/api/admin/subscribers/${donor.id}/libraries`;
-  const notYet = await putJson(agent, path, csrfToken, { libraryIds: ['a', 'x'] });
-  assert.equal(notYet.status, 200);
-  const notYetBody = await notYet.json();
-  assert.equal(notYetBody.applied, false);
-  assert.match(notYetBody.message, /Applies when their invite is created/);
-  assert.deepEqual(getDonorById(donor.id).librarySelection.grants.silo, ['x']);
-
-  outcome = { success: true };
-  const applied = await (await putJson(agent, path, csrfToken, { libraryIds: ['b'] })).json();
-  assert.equal(applied.applied, true);
-  assert.deepEqual(pushed[pushed.length - 1], ['b']);
-
-  outcome = { success: false, notManaged: true, reason: 'admin' };
-  const admin = await putJson(agent, path, csrfToken, { libraryIds: ['a'] });
-  assert.equal(admin.status, 409);
-  assert.match((await admin.json()).error, /administrator/);
-
-  outcome = new Error('Silo timed out');
-  const down = await putJson(agent, path, csrfToken, { libraryIds: ['a', 'b'] });
-  assert.equal(down.status, 502);
-  assert.deepEqual(getDonorById(donor.id).librarySelection.silo, ['a', 'b'], 'picks are still saved');
+  const saved = await putJson(agent, path, csrfToken, { libraryIds: ['a', 'x'] });
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.applied, false);
+  assert.equal(savedBody.chosen, true);
+  assert.match(savedBody.message, /Applies when their invite is created/);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.plex, ['a', 'x']);
+  assert.deepEqual(getDonorById(donor.id).librarySelection.grants.plex, ['x']);
 
   const empty = await putJson(agent, path, csrfToken, { libraryIds: [] });
   assert.equal(empty.status, 400);
@@ -2715,226 +2742,196 @@ test('an admin choosing libraries for a waiting member sends their invite', asyn
   assert.deepEqual(calls[0].librarySectionIds, ['2']);
 });
 
-const mediaMigrationService = require('../services/media-migration');
-
-test('moving members passes the chosen subscriber ids to the move', async (t) => {
+test('admin invite goes ahead for an unlinked member whose only invites are revoked', async (t) => {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
+  const { revokeInvite } = require('../db');
   const calls = [];
-  stubModule(t, mediaMigrationService, 'runMove', async (target, options) => {
-    calls.push({ target, options });
-    return { target, switched: false, invited: 1, skipped: 2 };
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'listLibraries', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, plexService, 'createInvite', async (payload) => {
+    calls.push(payload);
+    return { inviteId: 'p-new', inviteUrl: 'https://plex.local/i/new', status: 'pending', invitedAt: new Date().toISOString() };
+  });
+  // What the upgrade cleanup leaves: no account id, Plex email kept, the old
+  // invite revoked.
+  const donor = createDonor({
+    email: 'unlinked@example.com',
+    name: 'Unlinked',
+    status: 'active',
+    plexAccountId: null,
+    plexEmail: 'unlinked-plex@example.com',
+  });
+  const old = createInvite({
+    donorId: donor.id,
+    inviteId: 'old-invite-1',
+    inviteUrl: 'https://old.example.com/invite#1',
+    recipientEmail: donor.email,
+  });
+  revokeInvite(old.id);
+
+  const response = await agent.post(`/api/admin/subscribers/${donor.id}/invite`, {
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.info, undefined, 'not treated as already pending');
+  assert.equal(body.invite.plexInviteId, 'p-new');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].email, donor.email);
+});
+
+test('manual revoke tells the admin when the friend could not be removed', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, plexService, 'revokeUser', async () => ({
+    success: true,
+    shareId: '1',
+    unfriended: false,
+    unfriendError: 'Plex returned 500',
+  }));
+  const donor = createDonor({
+    email: 'unfriend@example.com',
+    name: 'Unfriend',
+    status: 'active',
+    plexAccountId: 'acct-unfriend',
+    plexEmail: 'unfriend@example.com',
   });
 
-  const response = await agent.request('/api/admin/media-server/move', {
+  const response = await agent.request(`/api/admin/subscribers/${donor.id}/revoke-plex`, {
     method: 'POST',
     headers: { 'x-csrf-token': csrfToken },
-    body: { target: 'silo', donorIds: [4, 7] },
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(calls, [{ target: 'silo', options: { donorIds: [4, 7] } }]);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(body.unfriended, false);
+  assert.equal(body.unfriendError, 'Plex returned 500');
+  assert.equal(
+    body.message,
+    'Plex access removed, but they are still in your Plex Friends list: Plex returned 500. Remove them in Plex under Users & Sharing.'
+  );
+  const event = getRecentEvents(10).find((item) => item.eventType === 'plex.access.revoked');
+  assert.ok(event, 'revoked event logged');
+  assert.equal(JSON.parse(event.payload).unfriended, false);
 });
 
-async function postSiloInvite(t, shares) {
+// Sets up a member for the manual revoke routes with the given Plex result.
+async function setUpManualRevoke(t, plexResult, { withInvite = false } = {}) {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  const donor = createDonor({ email: 'moved@example.com', name: 'Moved Member', status: 'active' });
-  let created = false;
-  stubModule(t, siloLibraryService, 'isConfigured', () => true);
-  stubModule(t, siloLibraryService, 'listUsers', async () => []);
-  stubModule(t, siloLibraryService, 'getCurrentPlexShares', async () => ({ success: true, shares }));
-  stubModule(t, siloLibraryService, 'createInvite', async () => {
-    created = true;
-    throw new Error('should not create an invite');
-  });
-  const response = await agent.post(`/api/admin/subscribers/${donor.id}/invite`, {
-    headers: { 'x-csrf-token': csrfToken },
-  });
-  return { response, body: await response.json(), created: () => created };
-}
-
-test('Silo invite for a member with a pending Silo invitation names Silo', async (t) => {
-  const { response, body, created } = await postSiloInvite(t, [
-    { id: 'invitation:1', emails: ['moved@example.com'], userIds: [], status: 'pending', pending: true },
-  ]);
-  assert.equal(response.status, 200);
-  assert.equal(body.info, true);
-  assert.match(body.message, /Silo invite is already pending/);
-  assert.doesNotMatch(body.message, /Plex/);
-  assert.equal(created(), false);
-});
-
-test('Silo invite for a member who already has a Silo account names Silo', async (t) => {
-  const { response, body, created } = await postSiloInvite(t, [
-    { id: 'silo:7', emails: ['moved@example.com'], userIds: ['silo:7'], status: 'accepted', pending: false },
-  ]);
-  assert.equal(response.status, 400);
-  assert.equal(body.error, 'User already has Silo access.');
-  assert.equal(created(), false);
-});
-
-async function createSiloInviteFromAdmin(t, deliveryStatus) {
-  resetDatabase();
-  const agent = await startServer(t);
-  const csrfToken = await loginAgent(agent);
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  const donor = createDonor({ email: 'new-silo@example.com', name: 'New Silo', status: 'active' });
-  stubModule(t, siloLibraryService, 'isConfigured', () => true);
-  stubModule(t, siloLibraryService, 'listUsers', async () => []);
-  stubModule(t, siloLibraryService, 'listLibraries', async () => []);
-  stubModule(t, siloLibraryService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
-  stubModule(t, siloLibraryService, 'createInvite', async () => ({
-    inviteId: 'silo-invite:9',
-    inviteUrl: 'https://silo.example.com/invite#t',
-    status: 'pending',
-    deliveryStatus,
-    expiresAt: '2026-12-10T00:00:00.000Z',
-  }));
-  const emails = [];
-  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
-    emails.push(payload);
-  });
-  const response = await agent.post(`/api/admin/subscribers/${donor.id}/invite`, {
-    headers: { 'x-csrf-token': csrfToken },
-  });
-  const stored = db.prepare('SELECT * FROM invites WHERE donor_id = ?').all(donor.id);
-  return { response, body: await response.json(), emails, stored };
-}
-
-test('Silo admin invite: Silo emailed it, Member Hub sends nothing', async (t) => {
-  const { response, body, emails, stored } = await createSiloInviteFromAdmin(t, 'sent');
-  assert.equal(response.status, 200);
-  assert.equal(emails.length, 0);
-  assert.match(body.message, /Silo emailed the invite/);
-  assert.equal(stored.length, 1);
-  assert.equal(stored[0].email_delivered_by, 'server');
-  assert.equal(stored[0].expires_at, '2026-12-10T00:00:00.000Z');
-});
-
-test('Silo admin invite: Silo has no email, Member Hub sends it', async (t) => {
-  const { response, body, emails, stored } = await createSiloInviteFromAdmin(t, 'not_configured');
-  assert.equal(response.status, 200);
-  assert.equal(emails.length, 1);
-  assert.equal(emails[0].inviteUrl, 'https://silo.example.com/invite#t');
-  assert.equal(body.message, 'Member Hub emailed the invite to new-silo@example.com.');
-  assert.equal(stored[0].email_delivered_by, 'member_hub');
-  assert.ok(stored[0].email_sent_at);
-});
-
-async function extendSiloTrial(t, deliveryStatus, { trialEmailFails = false } = {}) {
-  resetDatabase();
-  const agent = await startServer(t);
-  const csrfToken = await loginAgent(agent);
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  stubModule(t, siloLibraryService, 'isConfigured', () => true);
-  stubModule(t, siloLibraryService, 'listUsers', async () => []);
-  stubModule(t, siloLibraryService, 'listLibraries', async () => []);
-  stubModule(t, siloLibraryService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
-  stubModule(t, siloLibraryService, 'createInvite', async () => ({
-    inviteId: 'silo-invite:9',
-    inviteUrl: 'https://silo.example.com/invite#t',
-    status: 'pending',
-    deliveryStatus,
-    expiresAt: '2026-12-10T00:00:00.000Z',
-  }));
-  const inviteEmails = [];
-  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
-    inviteEmails.push(payload);
-  });
-  const trialEmails = [];
-  stubModule(t, emailService, 'sendTrialExtendedEmail', async (payload) => {
-    trialEmails.push(payload);
-    if (trialEmailFails) throw new Error('SMTP down');
-  });
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  stubModule(t, plexService, 'cancelInvite', async () => ({ success: true }));
+  stubModule(t, plexService, 'revokeUser', async () => ({ ...plexResult }));
   const donor = createDonor({
-    email: 'silo-trial@example.com',
-    name: 'Silo Trial',
-    status: 'trial_expired',
-    accessExpiresAt: null,
+    email: 'unfriend@example.com',
+    name: 'Unfriend',
+    status: 'active',
+    plexAccountId: 'acct-unfriend',
+    plexEmail: 'unfriend@example.com',
   });
-  const response = await agent.post(`/api/admin/subscribers/${donor.id}/extend-trial`, {
-    headers: { 'x-csrf-token': csrfToken },
-    body: { days: 2 },
-  });
-  const stored = db.prepare('SELECT * FROM invites WHERE donor_id = ?').all(donor.id);
-  return { response, body: await response.json(), inviteEmails, trialEmails, stored };
+  if (withInvite) {
+    createInvite({
+      donorId: donor.id,
+      inviteId: 'invite-unfriend',
+      inviteUrl: 'https://plex.example.com/invite#unfriend',
+      recipientEmail: donor.email,
+    });
+  }
+  const post = (path) =>
+    agent.request(`/api/admin/subscribers/${donor.id}/${path}`, {
+      method: 'POST',
+      headers: { 'x-csrf-token': csrfToken },
+    });
+  return { post };
 }
 
-test('Silo trial extension: Silo emailed the invite, trial email carries no link', async (t) => {
-  const { response, body, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'sent');
+const NOT_FOUND_UNFRIEND_FAILED = {
+  success: false,
+  reason: 'User not found on Plex server',
+  unfriendError: 'Failed to read the Plex friends list: 500',
+};
+
+test('revoke-plex shows a failed friends-list check when no share was found', async (t) => {
+  const { post } = await setUpManualRevoke(t, NOT_FOUND_UNFRIEND_FAILED);
+
+  const response = await post('revoke-plex');
+  assert.equal(response.status, 502);
+  const body = await response.json();
+  assert.equal(
+    body.error,
+    'User not found on Plex server. Could not check your Plex Friends list: Failed to read the Plex friends list: 500.'
+  );
+  assert.equal(body.unfriendError, 'Failed to read the Plex friends list: 500');
+});
+
+test('revoke with no invite shows a failed friends-list check when no share was found', async (t) => {
+  const { post } = await setUpManualRevoke(t, NOT_FOUND_UNFRIEND_FAILED);
+
+  const response = await post('revoke');
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(
+    body.error,
+    'User not found on Plex server. Could not check your Plex Friends list: Failed to read the Plex friends list: 500.'
+  );
+});
+
+test('revoke of an invite shows a failed friends-list check when no share was found', async (t) => {
+  const { post } = await setUpManualRevoke(t, NOT_FOUND_UNFRIEND_FAILED, { withInvite: true });
+
+  const response = await post('revoke');
   assert.equal(response.status, 200);
-  assert.equal(body.message, 'Trial extended by 2 days. Silo emailed the invite. Email sent.');
-  assert.equal(inviteEmails.length, 0);
-  assert.equal(trialEmails.length, 1);
-  assert.equal(trialEmails[0].inviteUrl, null);
-  assert.equal(stored.length, 1);
-  assert.equal(stored[0].email_delivered_by, 'server');
-  assert.ok(stored[0].email_sent_at);
-  assert.equal(stored[0].expires_at, '2026-12-10T00:00:00.000Z');
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(
+    body.message,
+    'Invite revoked. Could not check your Plex Friends list: Failed to read the Plex friends list: 500.'
+  );
+  assert.equal(body.unfriendError, 'Failed to read the Plex friends list: 500');
 });
 
-test('Silo trial extension: Silo has no email, the trial email delivers the link', async (t) => {
-  const { response, body, inviteEmails, trialEmails, stored } = await extendSiloTrial(t, 'not_configured');
+test('revoke of an invite tells the admin when the friend could not be removed', async (t) => {
+  const { post } = await setUpManualRevoke(
+    t,
+    { success: true, shareId: '1', unfriended: false, unfriendError: 'Plex returned 500' },
+    { withInvite: true }
+  );
+
+  const response = await post('revoke');
   assert.equal(response.status, 200);
-  assert.equal(body.message, 'Trial extended by 2 days. Member Hub emailed the invite link. Email sent.');
-  assert.equal(inviteEmails.length, 0);
-  assert.equal(trialEmails.length, 1);
-  assert.equal(trialEmails[0].inviteUrl, 'https://silo.example.com/invite#t');
-  assert.equal(stored[0].email_delivered_by, 'member_hub');
-  assert.ok(stored[0].email_sent_at);
+  const body = await response.json();
+  assert.equal(body.success, true);
+  assert.equal(body.unfriended, false);
+  assert.equal(body.unfriendError, 'Plex returned 500');
+  assert.equal(
+    body.message,
+    'Invite revoked. Plex access removed, but they are still in your Plex Friends list: Plex returned 500. Remove them in Plex under Users & Sharing.'
+  );
 });
 
-test('Silo trial extension: trial email fails, the failure is recorded', async (t) => {
-  const { body, stored } = await extendSiloTrial(t, 'not_configured', { trialEmailFails: true });
-  assert.equal(body.message, 'Trial extended by 2 days. Silo invite created. Email could not be sent.');
-  assert.equal(stored[0].email_delivered_by, 'none');
-  assert.equal(stored[0].email_delivery_error, 'SMTP down');
-  assert.equal(stored[0].email_sent_at, null);
-});
-
-async function adminResend(t, { provider = 'silo', invitation, resend, create, inviteId = 'silo-invite:42' } = {}) {
+test('admin resend of a Plex invite emails the stored link', async (t) => {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
-  settingsStore.updateGroup('mediaServer', { provider });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  const donor = createDonor({ email: 'moved@example.com', name: 'Moved Member', status: 'active' });
+  const donor = createDonor({ email: 'member@example.com', name: 'Member', status: 'active' });
   createInvite({
     donorId: donor.id,
-    inviteId,
+    inviteId: 'plex-invite-1',
     inviteUrl: 'https://old.example.com/invite#old',
     recipientEmail: donor.email,
     createdBy: 'admin',
   });
-  stubModule(t, siloLibraryService, 'isConfigured', () => true);
-  stubModule(t, siloLibraryService, 'getInvitation', async () => {
-    if (invitation instanceof Error) throw invitation;
-    return invitation;
-  });
-  stubModule(t, siloLibraryService, 'resendInvite', async (id) => ({
-    inviteId: id,
-    inviteUrl: 'https://silo.example.com/invite#new',
-    hasClaimLink: true,
-    status: 'pending',
-    deliveryStatus: 'not_configured',
-    expiresAt: '2026-12-17T00:00:00.000Z',
-    ...resend,
-  }));
-  stubModule(t, siloLibraryService, 'createInvite', async () => ({
-    inviteId: 'silo-invite:43',
-    inviteUrl: 'https://silo.example.com/invite#reissued',
-    hasClaimLink: true,
-    status: 'pending',
-    deliveryStatus: 'sent',
-    expiresAt: '2026-12-17T00:00:00.000Z',
-    ...create,
-  }));
   const emails = [];
   stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
     emails.push(payload);
@@ -2942,71 +2939,7 @@ async function adminResend(t, { provider = 'silo', invitation, resend, create, i
   const response = await agent.post(`/api/admin/subscribers/${donor.id}/email`, {
     headers: { 'x-csrf-token': csrfToken },
   });
-  return { response, body: await response.json(), emails };
-}
-
-test('admin resend of a pending Silo invite reports who sent it', async (t) => {
-  const { response, body, emails } = await adminResend(t, {
-    invitation: { status: 'pending' },
-    resend: { deliveryStatus: 'sent' },
-  });
-  assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.outcome, 'resent');
-  assert.equal(body.message, 'Silo emailed a new invite link to moved@example.com.');
-  assert.equal(emails.length, 0);
-});
-
-test('admin re-issue of an expired Silo invite says the old one was no longer valid', async (t) => {
-  const { response, body } = await adminResend(t, { invitation: { status: 'expired' } });
-  assert.equal(response.status, 200);
-  assert.equal(body.outcome, 'reissued');
-  assert.equal(
-    body.message,
-    'The old invite was no longer valid, so a new one was created. Silo emailed a new invite link to moved@example.com.'
-  );
-});
-
-test('admin re-issue where Silo re-enables an existing account reports success', async (t) => {
-  const { response, body, emails } = await adminResend(t, {
-    invitation: { status: 'revoked' },
-    create: {
-      inviteId: null,
-      inviteUrl: 'https://silo.example.com/',
-      hasClaimLink: undefined,
-      deliveryStatus: undefined,
-      status: 'accepted',
-      existingAccount: true,
-      reactivated: true,
-    },
-  });
-  assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.outcome, 'reissued');
-  assert.equal(body.message, "Silo re-enabled this member's existing account; no invite was needed.");
-  assert.equal(emails.length, 0);
-});
-
-test('admin resend when the member already has access', async (t) => {
-  const { response, body, emails } = await adminResend(t, { invitation: { status: 'accepted' } });
-  assert.equal(response.status, 409);
-  assert.equal(body.success, false);
-  assert.equal(body.message, 'This member already has Silo access.');
-  assert.equal(emails.length, 0);
-});
-
-test('admin resend when Silo is unreachable', async (t) => {
-  const { response, body, emails } = await adminResend(t, { invitation: new Error('503') });
-  assert.equal(response.status, 502);
-  assert.equal(body.message, "Couldn't reach Silo. Nothing was sent; try again shortly.");
-  assert.equal(emails.length, 0);
-});
-
-test('admin resend of a Plex invite keeps today\'s behaviour', async (t) => {
-  const { response, body, emails } = await adminResend(t, {
-    provider: 'plex',
-    inviteId: 'plex-invite-1',
-  });
+  const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
   assert.equal(body.message, 'Invite email resent.');
@@ -3014,16 +2947,51 @@ test('admin resend of a Plex invite keeps today\'s behaviour', async (t) => {
   assert.equal(emails[0].inviteUrl, 'https://old.example.com/invite#old');
 });
 
-test('admin resend with Silo active and no active invite', async (t) => {
+test('admin resend says so when the member has no active invite', async (t) => {
   resetDatabase();
   const agent = await startServer(t);
   const csrfToken = await loginAgent(agent);
-  settingsStore.updateGroup('mediaServer', { provider: 'silo' });
-  t.after(() => settingsStore.updateGroup('mediaServer', { provider: 'plex' }));
-  const donor = createDonor({ email: 'none@example.com', name: 'None', status: 'active' });
+  const donor = createDonor({ email: 'member@example.com', name: 'Member', status: 'active' });
+  const emails = [];
+  stubModule(t, emailService, 'sendInviteEmail', async (payload) => {
+    emails.push(payload);
+  });
   const response = await agent.post(`/api/admin/subscribers/${donor.id}/email`, {
     headers: { 'x-csrf-token': csrfToken },
   });
   assert.equal(response.status, 400);
-  assert.equal((await response.json()).error, 'No active invite to resend.');
+  assert.equal((await response.json()).error, 'No active invite to email');
+  assert.equal(emails.length, 0);
+});
+
+test('manual revoke never passes an invite id as the Plex account id', async (t) => {
+  resetDatabase();
+  const agent = await startServer(t);
+  const csrfToken = await loginAgent(agent);
+  stubModule(t, plexService, 'isConfigured', () => true);
+  stubModule(t, plexService, 'listUsers', async () => []);
+  stubModule(t, plexService, 'getCurrentPlexShares', async () => ({ success: true, shares: [] }));
+  const calls = [];
+  stubModule(t, plexService, 'revokeUser', async (args) => {
+    calls.push(args);
+    return { success: true, shareId: '1', unfriended: true };
+  });
+  // No linked account id: only an invite, whose id is not a Plex user id.
+  const donor = createDonor({ email: 'invited@example.com', name: 'Invited', status: 'active' });
+  createInvite({
+    donorId: donor.id,
+    inviteId: '4242',
+    inviteUrl: 'https://plex.example/invite',
+    recipientEmail: donor.email,
+    createdBy: 'admin',
+  });
+
+  const response = await agent.request(`/api/admin/subscribers/${donor.id}/revoke-plex`, {
+    method: 'POST',
+    headers: { 'x-csrf-token': csrfToken },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].plexAccountId, undefined);
+  assert.equal(calls[0].email, 'invited@example.com');
 });

@@ -13,21 +13,16 @@ const {
   recordPayment,
   logEvent,
   updateInvitePlexDetails,
-  updateInviteLink,
   setDonorAccessExpirationBySubscription,
   setDonorPreexistingAccess,
 } = require('../db');
-const plexService = require('../services/media-server');
+const plexService = require('../services/plex');
 const memberLibraries = require('../services/member-libraries');
-const plexProvider = require('../services/plex');
-const siloProvider = require('../services/silo');
 const emailService = require('../services/email');
 const adminNotifications = require('../services/admin-notifications');
 const logger = require('../utils/logger');
 const { isInviteStale } = require('../utils/invite-stale');
-const { isComingFromPlex } = require('../utils/invite-email');
 const { deliverInviteEmail } = require('../utils/invite-delivery');
-const { resendSiloInvite } = require('../services/invite-resend');
 const { mapPaypalSubscriptionStatus } = require('../utils/paypal');
 const {
   normalizeEmail,
@@ -138,18 +133,10 @@ function normalizeAccessExpirationTimestamp(value) {
 }
 
 function hasPlexLink(donor) {
-  // Only Plex requires members to link an account; other media servers
-  // (Silo) invite by email.
-  if (!plexService.requiresAccountLink()) {
-    return Boolean(donor);
-  }
   return Boolean(donor && donor.plexAccountId);
 }
 
 function requiresPlexRelink(donor) {
-  if (!plexService.requiresAccountLink()) {
-    return false;
-  }
   if (!donor || !donor.plexAccountId) {
     return false;
   }
@@ -471,8 +458,10 @@ async function revokeDonorAccess(donor, options = {}) {
   let completed = true;
   let failure = '';
   const latestInvite = getLatestActiveInviteForDonor(donor.id);
-  // The server-side identity may differ from the billing email: try the
-  // linked/invited addresses too, so unlinking cannot dodge revocation.
+  // The server-side identity may differ from the billing email: match on the
+  // linked/invited Plex address first, the billing email only as a fallback.
+  // revokeUser matches the Plex account id, then only this first address as
+  // `email`; it does not try the others in `emails`.
   const identityEmails = [
     donor.plexEmail,
     latestInvite && latestInvite.plexEmail,
@@ -496,6 +485,7 @@ async function revokeDonorAccess(donor, options = {}) {
           donorId: donor.id,
           email: donor.email,
           plexAccountId: donor.plexAccountId,
+          unfriended: Boolean(result.unfriended),
         });
         adminNotifications
           .notifyPlexRevoked({
@@ -506,6 +496,16 @@ async function revokeDonorAccess(donor, options = {}) {
           .catch((err) =>
             logger.warn('Failed to send admin Plex revocation notification', err.message)
           );
+      }
+      // Losing the share is what matters; a friend left behind is only
+      // reported, so the revocation still counts as complete.
+      if (result.unfriendError) {
+        logger.warn('Failed to remove Plex friend automatically', result.unfriendError);
+        logEvent('plex.access.unfriend_failed', {
+          donorId: donor.id,
+          error: result.unfriendError,
+          context: options.context,
+        });
       }
     } catch (err) {
       completed = false;
@@ -518,8 +518,6 @@ async function revokeDonorAccess(donor, options = {}) {
       });
     }
   }
-
-  await revokeOnInactiveProvider(donor, identityEmails, latestInvite, options);
 
   const invite = getLatestActiveInviteForDonor(donor.id);
   if (invite && invite.plexInviteId) {
@@ -536,58 +534,6 @@ async function revokeDonorAccess(donor, options = {}) {
   }
 
   return completed ? { completed: true } : { completed: false, error: failure };
-}
-
-/**
- * After the admin switches media servers, members granted access on the
- * previous server still hold it there. Best effort: also revoke on the
- * inactive provider when the member has an identity that belongs to it.
- *  - Plex: a linked Plex account id (Silo ids are namespaced `silo:`).
- *  - Silo: an invite record created on Silo, or a namespaced Silo id.
- * Failures are logged for the admin but do not block the active revocation.
- */
-async function revokeOnInactiveProvider(donor, identityEmails, latestInvite, options = {}) {
-  const activeProvider = plexService.getProviderId();
-  const accountId = donor.plexAccountId ? String(donor.plexAccountId) : '';
-  let provider = null;
-  let name = '';
-  if (activeProvider === 'silo') {
-    if (!accountId || accountId.startsWith('silo:') || !plexProvider.isConfigured()) {
-      return;
-    }
-    provider = plexProvider;
-    name = 'plex';
-  } else {
-    const createdOnSilo =
-      accountId.startsWith('silo:') ||
-      Boolean(latestInvite && siloProvider.isSiloInviteId(String(latestInvite.plexInviteId || '')));
-    if (!createdOnSilo || !siloProvider.isConfigured()) {
-      return;
-    }
-    provider = siloProvider;
-    name = 'silo';
-  }
-  try {
-    const result = await provider.revokeUser({
-      plexAccountId: donor.plexAccountId,
-      email: identityEmails[0] || donor.email,
-      emails: identityEmails,
-    });
-    logEvent('media_server.secondary_revoke', {
-      donorId: donor.id,
-      provider: name,
-      success: Boolean(result && result.success),
-      reason: (result && result.reason) || '',
-      context: options.context,
-    });
-  } catch (err) {
-    logger.warn(`Failed to revoke access on inactive ${name} server`, err.message);
-    logEvent('media_server.secondary_revoke_failed', {
-      donorId: donor.id,
-      provider: name,
-      error: err.message,
-    });
-  }
 }
 
 function extractSubscriptionIdFromPayment(resource = {}) {
@@ -815,8 +761,6 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
     return;
   }
 
-  const providerId = plexService.getProviderId();
-
   if (requiresPlexRelink(donor)) {
     logger.info('Proceeding with automatic invite despite Plex email mismatch', {
       donorId: donor.id,
@@ -987,30 +931,8 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       const shouldResendEmail =
         Boolean(invite.emailSentAt) && !inviteIsStale && !inviteMissingUrl;
 
-      // Silo shows neither an account nor a pending invitation, so the stored
-      // link is dead. Ask Silo what happened to the invitation and resend or
-      // re-issue it with a fresh link rather than emailing the old one.
-      if (
-        (shouldRecreateInvite || shouldResendEmail) &&
-        providerId === 'silo' &&
-        siloProvider.isSiloInviteId(String(invite.plexInviteId || ''))
-      ) {
-        const resend = await resendSiloInvite(donor, { actor: 'member' });
-        logEvent('invite.auto.resent', {
-          donorId: donor.id,
-          inviteId: invite.id,
-          outcome: resend.outcome,
-          deliveredBy: resend.deliveredBy,
-          error: resend.error || null,
-          source: 'payment-webhook',
-        });
-        return;
-      }
-
       if (shouldRecreateInvite || shouldResendEmail) {
         let recreatedInvite = invite;
-        // The new invitation, when one is created below; null otherwise.
-        let createdInvite = null;
         let reinviteAction = null;
         let reinviteReason = null;
 
@@ -1026,7 +948,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
                 email: plexInviteEmail,
                 friendlyName: donor.name || undefined,
                 invitedId: donor.plexAccountId || undefined,
-                ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
+                ...(await memberLibraries.inviteLibraryFields(donor)),
               });
 
               recreatedInvite = updateInvitePlexDetails(invite.id, {
@@ -1040,14 +962,6 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
                 plexAccountId: donor.plexAccountId,
                 plexEmail: donor.plexEmail,
               });
-              createdInvite = inviteData;
-              // Plex invites carry no expiry; Silo's replace the old one.
-              if (inviteData.expiresAt !== undefined) {
-                recreatedInvite = updateInviteLink(recreatedInvite.id, {
-                  inviteUrl: recreatedInvite.inviteUrl,
-                  expiresAt: inviteData.expiresAt,
-                });
-              }
             } catch (err) {
               logger.warn('Failed to recreate Plex invite automatically', err.message);
             }
@@ -1074,20 +988,13 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
         const autoEmailInviteUrl = recreatedInvite.inviteUrl || 'https://app.plex.tv/desktop#!/settings/manage-library-access';
         const delivery = await deliverInviteEmail({
           inviteId: recreatedInvite.id,
-          providerId,
-          created: createdInvite,
           sendOwnEmail: () =>
             emailService.sendInviteEmail({
               // Notification email goes to billing/contact email by product behavior.
               to: contactEmail,
-              username:
-                reinviteAction === 'recreate_invite'
-                  ? plexInviteEmail
-                  : recreatedInvite.recipientEmail || plexInviteEmail,
               inviteUrl: autoEmailInviteUrl,
               name: donor.name,
               subscriptionId: donor.subscriptionId,
-              comingFromPlex: isComingFromPlex(donor),
             }),
         });
         if (delivery.deliveredBy === 'member_hub') {
@@ -1131,20 +1038,15 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       }
       if (!invite.emailSentAt) {
         const existingEmailUrl = invite.inviteUrl || 'https://app.plex.tv/desktop#!/settings/manage-library-access';
-        // No new invitation here, so Silo's delivery is unknown: we send.
         const delivery = await deliverInviteEmail({
           inviteId: invite.id,
-          providerId,
-          created: null,
           sendOwnEmail: () =>
             emailService.sendInviteEmail({
               // Notification email goes to billing/contact email by product behavior.
               to: contactEmail,
-              username: invite.recipientEmail || plexInviteEmail,
               inviteUrl: existingEmailUrl,
               name: donor.name,
               subscriptionId: donor.subscriptionId,
-              comingFromPlex: isComingFromPlex(donor),
             }),
         });
         if (delivery.deliveredBy === 'member_hub') {
@@ -1171,7 +1073,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
 
   // Checked only now, after the server lookups above: members who already
   // have access (or an invite) are never held back.
-  if (await memberLibraries.waitsForLibraryChoice(donor, providerId)) {
+  if (await memberLibraries.waitsForLibraryChoice(donor)) {
     // The invite is created when the member saves their library picks.
     logger.info('Skipping automatic invite: member has not chosen libraries yet', {
       donorId: donor.id,
@@ -1196,7 +1098,7 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
       email: plexInviteEmail,
       friendlyName: donor.name || undefined,
       invitedId: donor.plexAccountId || undefined,
-      ...(await memberLibraries.inviteLibraryFields(donor, providerId)),
+      ...(await memberLibraries.inviteLibraryFields(donor)),
     });
 
     const inviteRecord = createInviteRecord({
@@ -1234,17 +1136,13 @@ async function ensureInviteForActiveDonor(donor, { paymentId } = {}) {
 
     const delivery = await deliverInviteEmail({
       inviteId: inviteRecord.id,
-      providerId,
-      created: inviteData,
       sendOwnEmail: () =>
         emailService.sendInviteEmail({
           // Notification email goes to billing/contact email by product behavior.
           to: contactEmail,
-          username: plexInviteEmail,
           inviteUrl: inviteRecord.inviteUrl,
           name: donor.name,
           subscriptionId: donor.subscriptionId,
-          comingFromPlex: isComingFromPlex(donor),
         }),
     });
     if (delivery.deliveredBy === 'member_hub') {

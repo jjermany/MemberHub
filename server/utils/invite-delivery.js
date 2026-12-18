@@ -7,17 +7,7 @@ const { recordInviteDelivery } = require('../db');
  * records the outcome. `sendOwnEmail` is null when the provider emails its own
  * invites (Plex). Callers keep their own logging and error handling.
  */
-async function deliverInviteEmail({ inviteId, providerId, created, sendOwnEmail }) {
-  if (created && created.existingAccount) {
-    recordInviteDelivery(inviteId, { deliveredBy: 'none' });
-    return { deliveredBy: 'none', error: null };
-  }
-
-  if (providerId === 'silo' && created && created.deliveryStatus === 'sent') {
-    recordInviteDelivery(inviteId, { deliveredBy: 'server', markSent: true });
-    return { deliveredBy: 'server', error: null };
-  }
-
+async function deliverInviteEmail({ inviteId, sendOwnEmail }) {
   if (!sendOwnEmail) {
     recordInviteDelivery(inviteId, { deliveredBy: 'server' });
     return { deliveredBy: 'server', error: null };

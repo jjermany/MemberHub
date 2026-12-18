@@ -28,8 +28,8 @@
     <script src="/theme.js?v=member-hub-20261203"></script>
     <script src="/branding.js?v=member-hub-20260730" defer></script>
     <link rel="stylesheet" href="/shared.css?v=accent-20261203" />
-    <link rel="stylesheet" href="/admin.css?v=move-picker-20261203" />
-    <link rel="stylesheet" href="/ui.css?v=accent-20261203" />
+    <link rel="stylesheet" href="/admin.css?v=plex-only-20261218" />
+    <link rel="stylesheet" href="/ui.css?v=plex-only-20261218" />
     <link rel="stylesheet" href="/admin-desktop.css?v=desktop-20261203" />
   </head>
   <body>
@@ -420,7 +420,7 @@
             </article>
             <article class="setup-checklist-item" data-health-card="plex">
               <span class="status-pill" id="setup-check-plex-state" data-status="pending">Needs review</span>
-              <strong id="setup-check-plex-title">Plex invites</strong>
+              <strong>Plex invites</strong>
               <span id="setup-check-plex-copy">Required before access can be granted from this dashboard.</span>
               <span class="system-health-meta" id="setup-check-plex-meta">Not tested yet</span>
               <div class="system-health-actions">
@@ -950,7 +950,7 @@
                       </div>
 
                       <!-- Libraries -->
-                      <div class="donor-detail-section" id="donor-detail-libraries-section" data-keep-server-name>
+                      <div class="donor-detail-section" id="donor-detail-libraries-section">
                         <h4 id="donor-detail-libraries-title"><i data-lucide="library" style="width: 16px; height: 16px;"></i> Libraries</h4>
                         <div id="donor-detail-libraries" class="donor-libraries" aria-labelledby="donor-detail-libraries-title" role="group"></div>
                       </div>
@@ -1090,9 +1090,9 @@
                   <strong>Email</strong>
                   <span id="service-summary-smtp-copy">Configure SMTP so support replies and invites can be sent.</span>
                 </button>
-                <button type="button" class="service-summary-card" data-integration-jump="media">
+                <button type="button" class="service-summary-card" data-integration-jump="plex">
                   <span class="status-pill" id="service-summary-plex-state" data-status="pending">Needs review</span>
-                  <strong id="service-summary-plex-title">Plex</strong>
+                  <strong>Plex</strong>
                   <span id="service-summary-plex-copy">Connect Plex before sending invites from this dashboard.</span>
                 </button>
               </div>
@@ -1287,44 +1287,7 @@
                 </div>
               </form>
 
-              <form class="settings-form media-server-form" data-group="mediaServer" id="integration-mediaServer">
-                <h3>Media server</h3>
-                <p class="muted-text subtle-text">
-                  Choose the server Member Hub grants access on. Invites, revocations, access checks, and member-facing
-                  wording follow this choice. Members who already have access keep it; switching only changes where new
-                  invites and revocations are sent.
-                </p>
-                <div class="field-grid">
-                  <label>
-                    Active server
-                    <select name="provider" id="media-server-provider">
-                      <option value="plex">Plex</option>
-                      <option value="silo">Silo</option>
-                    </select>
-                    <span class="help" id="media-server-provider-help">Configure and test the server below, then save this choice.</span>
-                  </label>
-                </div>
-                <p class="form-status" data-status-for="mediaServer"></p>
-                <div class="form-actions">
-                  <button type="submit">Save media server</button>
-                </div>
-              </form>
-
-              <section class="settings-form media-server-move" id="media-server-move" aria-labelledby="media-server-move-title">
-                <h3 id="media-server-move-title">Move members</h3>
-                <p class="muted-text subtle-text">
-                  Makes the chosen server active, then invites the members you choose. Members with access on your
-                  current server are chosen to start with. Access on the other server is not removed, so members can
-                  keep watching while they accept. Members who are already there or have a pending invite are skipped, so it is safe to run again.
-                </p>
-                <p class="form-status" role="status" aria-live="polite"></p>
-                <div class="form-actions">
-                  <button type="button" class="secondary" data-move-target="silo">Move members to Silo</button>
-                  <button type="button" class="secondary" data-move-target="plex">Move members to Plex</button>
-                </div>
-              </section>
-
-              <form class="settings-form" data-group="plex" id="integration-plex" data-media-provider="plex">
+              <form class="settings-form" data-group="plex" id="integration-plex">
                 <h3>Plex invites</h3>
                 <p class="muted-text subtle-text" style="margin:0 0 12px;">
                   Connect Member Hub to your server so you can send invites without leaving the dashboard.
@@ -1364,60 +1327,6 @@
                 <div class="form-actions">
                   <button type="submit">Save Plex settings</button>
                   <button type="button" class="secondary" data-action="test">Test Plex connection</button>
-                </div>
-              </form>
-
-              <form class="settings-form" data-group="silo" id="integration-silo" data-media-provider="silo">
-                <h3>Silo invites</h3>
-                <p class="muted-text subtle-text">
-                  Connect to Silo's native API. Create an API key in Silo while signed in as an administrator
-                  (leave scopes empty so invitations and library listing are allowed). Use the main Silo address,
-                  not the Jellyfin-compatible port.
-                </p>
-                <div class="field-grid">
-                  <label>
-                    Server URL
-                    <input name="baseUrl" type="url" placeholder="https://silo.example.com" autocomplete="off" />
-                    <span class="help">Members are sent here to sign in and watch. Member Hub emails each invite link; if Silo has email set up, Silo may email it too.</span>
-                  </label>
-                  <label>
-                    API key
-                    <input name="apiKey" type="password" autocomplete="new-password" placeholder="sa_…" />
-                  </label>
-                  <label>
-                    When access ends
-                    <select name="revokeMode">
-                      <option value="disable">Disable account (reversible)</option>
-                      <option value="delete">Delete account</option>
-                    </select>
-                    <span class="help">Recommended: disable. Disabled Silo accounts are re-enabled automatically if the member subscribes again.</span>
-                  </label>
-                </div>
-                <section class="library-catalog" data-library-catalog="silo" aria-labelledby="silo-library-catalog-title" aria-busy="false">
-                  <div class="library-catalog-header">
-                    <div class="library-catalog-heading">
-                      <h4 id="silo-library-catalog-title">Libraries</h4>
-                      <p class="library-catalog-help" id="silo-library-catalog-help">
-                        Members choose from Available libraries. Hidden ones are never shown to them.
-                        <strong>Changes save as you make them.</strong>
-                      </p>
-                    </div>
-                    <button type="button" class="secondary library-catalog-refresh" data-library-catalog-refresh>
-                      <i data-lucide="refresh-cw" aria-hidden="true"></i>
-                      <span>Refresh from Silo</span>
-                    </button>
-                  </div>
-                  <p class="library-catalog-note" data-library-catalog-note role="status" aria-live="polite" hidden></p>
-                  <ul class="library-catalog-list" data-library-catalog-list aria-labelledby="silo-library-catalog-title" aria-describedby="silo-library-catalog-help" hidden></ul>
-                  <div class="library-catalog-empty" data-library-catalog-empty hidden>
-                    <i data-lucide="library" aria-hidden="true"></i>
-                    <p>Connect and test Silo to load its libraries.</p>
-                  </div>
-                </section>
-                <p class="form-status" data-status-for="silo"></p>
-                <div class="form-actions">
-                  <button type="submit">Save Silo settings</button>
-                  <button type="button" class="secondary" data-action="test">Test Silo connection</button>
                 </div>
               </form>
               </div>
@@ -1717,6 +1626,6 @@
     </div>
     <script src="/accessibility.js?v=member-hub-20261203"></script>
     <script src="/ui-state.js?v=subscriber-navigation-20261019"></script>
-    <script src="/admin.js?v=desktop-ui-20261203"></script>
+    <script src="/admin.js?v=plex-only-20261218c"></script>
   </body>
 </html>

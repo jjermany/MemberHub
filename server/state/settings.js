@@ -60,16 +60,6 @@ const DEFAULT_SETTINGS = {
     allowCameraUpload: false,
     allowChannels: false,
   },
-  mediaServer: {
-    provider: 'plex',
-  },
-  silo: {
-    baseUrl: '',
-    apiKey: '',
-    libraryIds: '',
-    libraryCatalog: '',
-    revokeMode: 'disable',
-  },
   health: {
     appStatus: 'untested',
     appTestedAt: '',
@@ -83,15 +73,7 @@ const DEFAULT_SETTINGS = {
     plexStatus: 'untested',
     plexTestedAt: '',
     plexMessage: '',
-    siloStatus: 'untested',
-    siloTestedAt: '',
-    siloMessage: '',
   },
-};
-
-const MEDIA_SERVER_PROVIDERS = {
-  plex: { id: 'plex', label: 'Plex', appUrl: 'https://app.plex.tv/' },
-  silo: { id: 'silo', label: 'Silo', appUrl: '' },
 };
 
 function coerceValue(value, defaultValue, fallbackValue) {
@@ -157,7 +139,6 @@ const SECRET_FIELDS = {
   paypal: ['clientSecret'],
   smtp: ['pass'],
   plex: ['token'],
-  silo: ['apiKey'],
 };
 
 function isSecretField(group, key) {
@@ -232,21 +213,6 @@ function normalizeGroup(name, values = {}, baseValues) {
     normalized.allowSync = false;
     normalized.allowCameraUpload = false;
     normalized.allowChannels = false;
-  }
-
-  if (name === 'mediaServer') {
-    const provider = String(normalized.provider || '').trim().toLowerCase();
-    normalized.provider = MEDIA_SERVER_PROVIDERS[provider] ? provider : 'plex';
-  }
-
-  if (name === 'silo') {
-    normalized.baseUrl = String(normalized.baseUrl || '').trim().replace(/\/+$/, '');
-    normalized.revokeMode = normalized.revokeMode === 'delete' ? 'delete' : 'disable';
-    normalized.libraryIds = String(normalized.libraryIds || '')
-      .split(',')
-      .map((id) => id.trim())
-      .filter(Boolean)
-      .join(',');
   }
 
   if (name === 'notifications') {
@@ -351,32 +317,11 @@ function getPlexSettings() {
   return getGroup('plex');
 }
 
-function getMediaServerSettings() {
-  return getGroup('mediaServer');
-}
-
-/**
- * Describes the media server the admin selected, for labels and links.
- * `appUrl` is where members go to watch: Plex's web app, or the Silo server.
- */
-function getMediaServerInfo() {
-  const { provider } = getMediaServerSettings();
-  const info = MEDIA_SERVER_PROVIDERS[provider] || MEDIA_SERVER_PROVIDERS.plex;
-  if (info.id === 'silo') {
-    const silo = getGroup('silo');
-    return { ...info, appUrl: silo.baseUrl ? `${silo.baseUrl}/` : '' };
-  }
-  return { ...info };
-}
-
 module.exports = {
   DEFAULT_SETTINGS,
   SECRET_MASK,
   maskGroup,
   maskSettings,
-  MEDIA_SERVER_PROVIDERS,
-  getMediaServerSettings,
-  getMediaServerInfo,
   getSettings,
   getGroup,
   updateGroup,

@@ -168,22 +168,11 @@ function rejectUnavailableShareLink(shareLink, res) {
   return true;
 }
 
-
-const mediaServer = require('../services/media-server');
-
 function hasPlexLink(donor) {
-  // Only Plex requires members to link an account; other media servers
-  // (Silo) invite by email.
-  if (!mediaServer.requiresAccountLink()) {
-    return Boolean(donor);
-  }
   return Boolean(donor && donor.plexAccountId);
 }
 
 function requiresPlexRelink(donor) {
-  if (!mediaServer.requiresAccountLink()) {
-    return false;
-  }
   if (!donor || !donor.plexAccountId) {
     return false;
   }
@@ -356,7 +345,6 @@ function buildShareResponse({
 
   return {
     warning: getDonorRelayWarning(donor),
-    mediaServer: mediaServer.getProviderInfo(),
     donor: donor
       ? {
           id: donor.id,
